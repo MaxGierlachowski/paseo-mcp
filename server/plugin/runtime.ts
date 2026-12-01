@@ -10,12 +10,13 @@ import { registerTools } from "../tools.js";
 import { registerAgentResources } from "../resources.js";
 import { EventHub, isLimitError, type EventFilter, type EventInput } from "../events.js";
 import { ClientEventSource, fetchPreview, permissionActions } from "../agent-source.js";
+import { BackgroundTracker } from "../background.js";
 import { WebhookDispatcher, checkCustomHeaders, checkSecret, checkWebhookUrl, generateSecret, secretProblem } from "../webhooks.js";
 import { randomUUID } from "node:crypto";
 import { unwatchFile, watchFile } from "node:fs";
 import { isManagedId, loadManaged, managedPath, mergeManaged, type ManagedConfig } from "../managed.js";
 import type { PaseoApi } from "@getpaseo/client";
-import type { ToolConfig } from "../config.js";
+import { backgroundStaleMs, type ToolConfig } from "../config.js";
 import {
   McpSettingsSchema,
   originFor,
@@ -110,10 +111,16 @@ export class McpRuntime {
   readonly daemon = new LocalDaemon();
   readonly state = new PluginState();
   readonly hub = new EventHub();
+  readonly background = new BackgroundTracker({
+    daemon: () => this.daemon.daemonClient(),
+    staleAfterMs: () => backgroundStaleMs(),
+    log: (m) => console.warn(`paseo-mcp: ${m}`),
+  });
   private readonly source = new ClientEventSource({
     hub: this.hub,
     paseo: () => this.daemon.get(),
     preview: fetchPreview,
+    background: this.background,
     log: (m) => console.warn(`paseo-mcp: ${m}`),
   });
   readonly webhooks = new WebhookDispatcher({
@@ -241,7 +248,7 @@ export class McpRuntime {
   private createMcpServer(token: StoredToken): McpServer {
     const server = new McpServer({ name: "paseo", version: VERSION });
     const eventFilter = () => tokenFilter(token);
-    registerAgentResources(server, { events: this.hub, paseo: () => this.daemon.get(), eventFilter });
+    registerAgentResources(server, { events: this.hub, paseo: () => this.daemon.get(), eventFilter, background: this.background });
     registerTools(server, {
       config: () => toolConfig(this.settings),
       paseo: () => this.daemon.get(),
@@ -249,6 +256,7 @@ export class McpRuntime {
       originLabel: () => originFor(token, this.settings),
       events: this.hub,
       eventFilter,
+      background: this.background,
     });
     return server;
   }

@@ -8,8 +8,10 @@
  */
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
-import { createPaseoClient, type PaseoClient } from "@getpaseo/client";
-import { loadConfig, readLocalCredential, type Config } from "./config.js";
+import { createPaseoApi, type PaseoApi } from "@getpaseo/client";
+import { DaemonClient } from "@getpaseo/client/internal/daemon-client";
+import { backgroundStaleMs, loadConfig, readLocalCredential, type Config } from "./config.js";
+import { BackgroundTracker } from "./background.js";
 import { errText, registerTools } from "./tools.js";
 import { EventHub } from "./events.js";
 import { ClientEventSource, fetchPreview } from "./agent-source.js";
@@ -20,41 +22,53 @@ const cfg: Config = loadConfig();
 
 // ---------------------------------------------------------------- connection
 
-let client: PaseoClient | null = null;
-let connecting: Promise<PaseoClient> | null = null;
+// The daemon client itself, not createPaseoClient: background tasks need calls PaseoApi does not wrap.
+interface Connection {
+  daemon: DaemonClient;
+  api: PaseoApi;
+}
 
-async function paseo(): Promise<PaseoClient> {
-  if (client && client.getConnectionState().status === "connected") return client;
+let client: Connection | null = null;
+let connecting: Promise<Connection> | null = null;
+
+async function close(c: Connection): Promise<void> {
+  try {
+    await c.api.dispose();
+  } finally {
+    await c.daemon.close();
+  }
+}
+
+async function connection(): Promise<Connection> {
+  if (client && client.daemon.getConnectionState().status === "connected") return client;
   if (connecting) return connecting;
   connecting = (async () => {
-    if (client) await client.close().catch(() => {});
-    // createPaseoClient passes its config on to DaemonClient, which accepts localCredential;
-    // PaseoClientConfig just does not declare it.
-    const options: Parameters<typeof createPaseoClient>[0] & {
-      localCredential?: () => string | undefined;
-    } = {
+    if (client) await close(client).catch(() => {});
+    const daemon = new DaemonClient({
       url: cfg.daemonUrl,
       password: cfg.password,
       // Without a password, authenticate like the paseo CLI does on this machine. Read on every
       // connect: the daemon rotates it on restart.
       localCredential: cfg.password ? undefined : () => readLocalCredential(cfg.daemonUrl),
       clientId: "paseo-mcp",
+      clientType: "cli",
       connectTimeoutMs: 10_000,
       reconnect: { enabled: true },
       // stdout belongs to the MCP protocol; keep the SDK quiet.
-      logger: { debug() {}, info() {}, warn() {}, error() {} },
-    };
-    const c = createPaseoClient(options);
+      logger: { debug() {}, info() {}, warn() {}, error() {} } as never,
+    });
+    // getConnectionState lets the event source notice a lost connection, as with createPaseoClient.
+    const c: Connection = { daemon, api: Object.assign(createPaseoApi(daemon), { getConnectionState: () => daemon.getConnectionState() }) };
     let timer: NodeJS.Timeout | undefined;
     try {
       await Promise.race([
-        c.connect(),
+        daemon.connect(),
         new Promise<never>((_, reject) => {
           timer = setTimeout(() => reject(new Error("connect timed out after 8s")), 8000);
         }),
       ]);
     } catch (e) {
-      await c.close().catch(() => {});
+      await close(c).catch(() => {});
       throw e;
     } finally {
       clearTimeout(timer);
@@ -73,6 +87,8 @@ async function paseo(): Promise<PaseoClient> {
   }
 }
 
+const paseo = async (): Promise<PaseoApi> => (await connection()).api;
+
 // ---------------------------------------------------------------- server
 
 const hub = cfg.events.enabled
@@ -82,13 +98,17 @@ const hub = cfg.events.enabled
       previewChars: cfg.events.previewChars,
     })
   : undefined;
+const background = new BackgroundTracker({
+  daemon: async () => (await connection()).daemon,
+  staleAfterMs: () => backgroundStaleMs(cfg.backgroundTasks.staleAfterHours),
+});
 // Events start with the server, not with the first tool call, so nothing before it is missed.
-const source = hub ? new ClientEventSource({ hub, paseo, preview: fetchPreview }) : undefined;
+const source = hub ? new ClientEventSource({ hub, paseo, preview: fetchPreview, background }) : undefined;
 source?.start();
 
 const server = new McpServer({ name: "paseo", version: VERSION });
-if (hub) registerAgentResources(server, { events: hub, paseo });
-registerTools(server, { config: () => cfg, paseo, events: hub });
+if (hub) registerAgentResources(server, { events: hub, paseo, background });
+registerTools(server, { config: () => cfg, paseo, events: hub, background });
 
 // ---------------------------------------------------------------- start
 
@@ -101,7 +121,8 @@ const shutdown = async () => {
   // Don't let a hanging WebSocket close keep the process alive.
   setTimeout(() => process.exit(0), 2000).unref();
   source?.stop();
-  await client?.close().catch(() => {});
+  background.stop();
+  if (client) await close(client).catch(() => {});
   process.exit(0);
 };
 transport.onclose = shutdown;

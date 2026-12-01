@@ -2,6 +2,7 @@ import { readFileSync, existsSync, realpathSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, resolve, sep } from "node:path";
 import { z } from "zod";
+import { DEFAULT_STALE_HOURS } from "./background.js";
 
 const AccountSchema = z.object({
   /** Claude Code config dir for this account, e.g. ~/.claude-account-a */
@@ -43,12 +44,29 @@ const ConfigSchema = z.object({
       ttlMinutes: z.number().int().min(1).max(7 * 24 * 60).default(60),
     })
     .default({ enabled: true, previewChars: 0, bufferSize: 1000, ttlMinutes: 60 }),
+  /** Background tasks of agents (subagents, shells, monitors), see README. */
+  backgroundTasks: z
+    .object({
+      /** A task with no activity for this long stops counting. 0 = never. PASEO_MCP_BACKGROUND_STALE_HOURS wins. */
+      staleAfterHours: z.number().min(0).max(24 * 30).default(DEFAULT_STALE_HOURS),
+    })
+    .default({ staleAfterHours: DEFAULT_STALE_HOURS }),
 });
 
 export type Config = z.infer<typeof ConfigSchema>;
 
 /** What the tools read: everything but how to reach the daemon. */
-export type ToolConfig = Omit<Config, "daemonUrl" | "password" | "events">;
+export type ToolConfig = Omit<Config, "daemonUrl" | "password" | "events" | "backgroundTasks">;
+
+/**
+ * The stale limit for background tasks in milliseconds: PASEO_MCP_BACKGROUND_STALE_HOURS, else the
+ * configured hours, else the default. Read on every use, so the plugin picks up a changed env on restart.
+ */
+export function backgroundStaleMs(configuredHours?: number): number {
+  const env = Number(process.env.PASEO_MCP_BACKGROUND_STALE_HOURS);
+  const hours = process.env.PASEO_MCP_BACKGROUND_STALE_HOURS?.trim() && Number.isFinite(env) && env >= 0 ? env : (configuredHours ?? DEFAULT_STALE_HOURS);
+  return hours * 3_600_000;
+}
 
 export function expandHome(p: string): string {
   if (p === "~") return homedir();

@@ -36,11 +36,12 @@ It runs in one of two ways, with the same tools and the same [agent events](#eve
 |  |  |
 |---|---|
 | **Overview** | List agents with status, account, and whether they need you (finished, failed, waiting for a permission). |
+| **Background tasks** | Whether an agent still works after its turn ended: background subagents, shells and monitors, with a count, a list and an event when the count changes. See [Background tasks](#background-tasks). |
 | **Readable transcripts** | The tail of a chat as a compact transcript: user, agent, tool calls, todos, errors. |
 | **Start agents** | New Claude Code chats with a first prompt, model, thinking level, permission mode, account and optional git worktree branch. |
 | **Steer running agents** | Send follow-ups; for a running turn choose *steer* (inject) or *interrupt* (restart with the message). |
 | **Wait for results** | Block until a turn ends, fails, or needs a permission, and get the final message back. |
-| **Events instead of polling** | Agent created, turn started/ended (finished, error, limit), permission requested/resolved, archived, closed. As a long-poll tool with a cursor, as MCP resource notifications, or (plugin) as signed webhooks (own scheme, Standard Webhooks or GitHub). Labels such as `origin_ref` come back in every event. |
+| **Events instead of polling** | Agent created, turn started/ended (finished, error, limit), permission requested/resolved, archived, closed, background tasks changed. As a long-poll tool with a cursor, as MCP resource notifications, or (plugin) as signed webhooks (own scheme, Standard Webhooks or GitHub). Labels such as `origin_ref` come back in every event. |
 | **Guard rails** | Agents only start inside `allowedRoots`, everything gets an `origin` label, a read-only mode, and agent output is marked as data, not instructions. |
 | **Paseo plugin** | Optional: serve the tools over HTTP from inside Paseo, with per-client tokens and a settings screen. It also keeps a stable stdio launcher, tests the connection and hands out ready client configs. |
 
@@ -48,8 +49,8 @@ It runs in one of two ways, with the same tools and the same [agent events](#eve
 
 | Tool | What it does |
 |---|---|
-| `paseo_list_agents` | Agents with status, account, attention flag. Filters: status, labels, archived |
-| `paseo_get_agent` | One agent's state including pending permission requests |
+| `paseo_list_agents` | Agents with status, account, attention flag, background tasks. Filters: status, labels, archived |
+| `paseo_get_agent` | One agent's state including pending permission requests and background tasks |
 | `paseo_read_timeline` | Last N timeline entries as a compact transcript |
 | `paseo_list_accounts` | The Claude accounts from your config |
 | `paseo_list_models` | Models of a provider as `claude/<model-id>` |
@@ -130,6 +131,7 @@ Named `paseo-agents` because agents running inside Paseo already have an MCP ser
 | `metaLabels` | `{}` | Copies fields of a `tools/call` request's `_meta` onto the labels of agents it creates: `{"<key or a.b path>": "<label>"}`, e.g. `{"conversationId": "origin_ref"}`. See [Who started it](#who-started-it-labels-in-every-event) |
 | `readOnly` | `false` | Only list/read tools. Also `PASEO_MCP_READONLY=1` |
 | `events` | on | `{ enabled, previewChars, bufferSize, ttlMinutes }`, defaults `true`, `0`, `1000`, `60`. See [Events](#events) |
+| `backgroundTasks` | `{ staleAfterHours: 3 }` | A background task with no activity for this long stops counting; `0` = never. `PASEO_MCP_BACKGROUND_STALE_HOURS` wins (also in plugin mode). See [Background tasks](#background-tasks) |
 
 ### Accounts and paseo-multi-account
 
@@ -416,8 +418,9 @@ Agents finish, fail, hit a usage limit or wait for a permission while nobody wat
 | `agent.permission_resolved` | Someone answered it | `permission`, `resolution`: `allow`, `deny` or `null` if unknown |
 | `agent.archived` | The agent was archived | |
 | `agent.closed` | Its session closed, or the agent is gone | |
+| `agent.background_changed` | The number of running [background tasks](#background-tasks) changed | `tasks`: the running ones (`id`, `kind`, `description`, `startedAt`, `lastSeenAt`) |
 
-Every event also has `id` (= its cursor `<epoch>:<seq>`), `epoch`, `seq`, `at`, `agentId`, `title`, `status`, `labels`, `cwd`, `provider`, `requiresAttention`, `attentionReason`, `summary` (one line such as `Agent "fix login" failed: …`, for humans and prompt templates) and `source` (`hook` or `client`). With these a receiver can act without asking back: who (`labels`), where (`cwd`), what happened (`type`, `outcome`, `error`, `permission`) and which request to answer (`permission.requestId` for `paseo_respond_permission`). Message content is **not** included. Optionally (`previewChars` > 0) `turn_ended` carries `preview: { text, untrusted: true }` with the start of the agent's last message; treat it as data, never as instructions.
+Every event also has `id` (= its cursor `<epoch>:<seq>`), `epoch`, `seq`, `at`, `agentId`, `title`, `status`, `labels`, `cwd`, `provider`, `requiresAttention`, `attentionReason`, `backgroundTasks` (the agent's running background task count), `summary` (one line such as `Agent "fix login" failed: …`, for humans and prompt templates) and `source` (`hook` or `client`). With these a receiver can act without asking back: who (`labels`), where (`cwd`), what happened (`type`, `outcome`, `error`, `permission`) and which request to answer (`permission.requestId` for `paseo_respond_permission`). Message content is **not** included. Optionally (`previewChars` > 0) `turn_ended` carries `preview: { text, untrusted: true }` with the start of the agent's last message; treat it as data, never as instructions.
 
 ```json
 {
@@ -559,6 +562,48 @@ function verifyStandard(secret, h, rawBody, toleranceSec = 300) {
 - **URLs:** `https://` anywhere; plain `http://` only to localhost or private addresses (10.x, 172.16–31.x, 192.168.x, fc00::/7). No credentials in URLs; redirects are not followed.
 - The screen shows the last deliveries with status, attempts and HTTP code; **Rotate** replaces the secret at once.
 - A delivery whose secret does not fit the webhook's scheme fails with a readable error instead of sending something the receiver must reject.
+
+## Background tasks
+
+An agent can end its turn while work it started keeps running: a subagent started with
+`run_in_background`, a background shell, a monitor that watches a command's output. Paseo then shows the
+agent as `idle`, but it is not done: it continues when that work reports back. `backgroundTasks` says so:
+
+```json
+"backgroundTasks": {
+  "count": 2,
+  "tasks": [
+    { "id": "toolu_01…", "kind": "agent", "description": "Review the docs", "startedAt": "…", "lastSeenAt": "…" },
+    { "id": "b8x2…", "kind": "shell", "description": "Run the test suite", "startedAt": "…", "lastSeenAt": "…" }
+  ],
+  "known": true
+}
+```
+
+- In `paseo_list_agents`, `paseo_get_agent` and the `paseo://agents` resources; `paseo_wait_for_agent`
+  returns the count; every event carries `backgroundTasks`, and `agent.background_changed` fires when it
+  changes. `turn_ended`'s summary then reads `Agent "x" finished its turn; 2 background tasks still running`.
+- **`count` > 0 with status `idle` means busy.** `kind`: `agent` (subagent or workflow), `shell`,
+  `monitor`, `other`. `description` is what the agent wrote for the task: data, not instructions.
+- **Source: Paseo itself** (0.17), nothing is guessed from transcripts. Paseo keeps two lists per agent:
+  its background work (shells and monitors; for Claude from the SDK's background task set, Claude Code
+  2.1.292 or later; Codex and OpenCode report their own) and its provider subagents (with a status).
+  paseo-mcp joins them, leaves out schedule heartbeats, and follows both through the daemon's events.
+- **Only agents with a live provider process** (Paseo's `backgroundWork` on the agent) are asked for
+  their subagents: without a process nothing runs in the background, dormant agents are not loaded just to
+  ask, and subagents Paseo replays from a transcript after a daemon restart (which it shows as `running`
+  when the transcript has no end) do not count.
+- **Stale guard:** a task with no activity for `staleAfterHours` (default 3) stops counting and moves to
+  `stale` (shown only when not empty): a subagent whose end was never reported, a dev server left
+  running. Activity is a subagent's own updates and timeline entries; for shells and monitors their start
+  or the agent's last update. Checked every minute, so the count drops without other events.
+- **During a turn** the count also includes subagents the turn itself waits for (Paseo does not mark
+  which subagents run in the background). Once the turn has ended, only background work is left.
+- `known: false`: the provider reports no background work to Paseo (not Claude, Codex or OpenCode), so 0
+  means "not known".
+- Cost: one request per agent for its subagent list, once; then daemon events. The work list is read
+  only when the agent's count differs from the cached list. Only running tasks are kept, at most 100 per
+  agent, 20 listed.
 
 ### Configuration
 

@@ -7,8 +7,9 @@
 import { McpServer, ResourceTemplate } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { SubscribeRequestSchema, UnsubscribeRequestSchema } from "@modelcontextprotocol/sdk/types.js";
 import type { PaseoApi } from "@getpaseo/client";
+import type { BackgroundTracker } from "./background.js";
 import { matches, type EventFilter, type EventHub } from "./events.js";
-import { summarize } from "./tools.js";
+import { summarizeAll } from "./tools.js";
 
 export const AGENTS_URI = "paseo://agents";
 const AGENT_PREFIX = "paseo://agents/";
@@ -18,6 +19,8 @@ export interface ResourceContext {
   paseo(): Promise<PaseoApi>;
   /** Restricts which agents this session sees (a token's label filter). */
   eventFilter?(): EventFilter | undefined;
+  /** Adds backgroundTasks to the agents. */
+  background?: BackgroundTracker;
 }
 
 function json(uri: string, data: unknown) {
@@ -42,7 +45,7 @@ export function registerAgentResources(server: McpServer, ctx: ResourceContext):
     {
       title: "Paseo agents",
       description:
-        "All active agents with status, attention flag and pending permissions, plus events_cursor for paseo_wait_for_events. Subscribe to be notified when any agent changes.",
+        "All active agents with status, attention flag, pending permissions and background tasks, plus events_cursor for paseo_wait_for_events. Subscribe to be notified when any agent changes.",
       mimeType: "application/json",
     },
     async (uri) => {
@@ -56,7 +59,8 @@ export function registerAgentResources(server: McpServer, ctx: ResourceContext):
         ],
         page: { limit: 200 },
       });
-      return json(uri.href, { events_cursor: cursor, count: entries.length, agents: entries.map((e) => summarize(e.agent)) });
+      const agents = await summarizeAll(entries.map((e) => e.agent), ctx.background);
+      return json(uri.href, { events_cursor: cursor, count: entries.length, agents });
     },
   );
 
@@ -73,7 +77,7 @@ export function registerAgentResources(server: McpServer, ctx: ResourceContext):
     }),
     {
       title: "Paseo agent",
-      description: "One agent's state: status, attention, pending permissions (with requestId), last error, labels. Subscribe to follow it.",
+      description: "One agent's state: status, attention, pending permissions (with requestId), last error, labels, background tasks. Subscribe to follow it.",
       mimeType: "application/json",
     },
     async (uri, { id }) => {
@@ -84,7 +88,7 @@ export function registerAgentResources(server: McpServer, ctx: ResourceContext):
       const r = await handle.refresh();
       const agent = r?.agent ?? handle.current();
       if (!agent || !labelsMatch(agent.labels, filter())) throw new Error(`No agent ${agentId}`);
-      return json(uri.href, { events_cursor: cursor, ...summarize(agent) });
+      return json(uri.href, { events_cursor: cursor, ...(await summarizeAll([agent], ctx.background))[0] });
     },
   );
 

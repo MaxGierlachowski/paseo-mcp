@@ -7,6 +7,7 @@ import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { PaseoAgent, PaseoAgentHandle, PaseoApi } from "@getpaseo/client";
 import { z } from "zod";
 import { checkCwd, expandHome, type ToolConfig } from "./config.js";
+import type { BackgroundTasks, BackgroundTracker } from "./background.js";
 import { andFilter, EVENT_TYPES, type EventFilter, type EventHub } from "./events.js";
 
 /** `read`: only the list/read tools. `full`: all tools. */
@@ -44,6 +45,8 @@ export interface ToolContext {
   events?: EventHub;
   /** Applied on top of every caller's event filter (e.g. a token limited to origin=hermes). */
   eventFilter?(): EventFilter | undefined;
+  /** Adds `backgroundTasks` to agent summaries. */
+  background?: BackgroundTracker;
 }
 
 // ---------------------------------------------------------------- helpers
@@ -93,7 +96,8 @@ function clip(text: string, max: number): string {
   return text.length <= max ? text : `${text.slice(0, max)} … [+${text.length - max} chars]`;
 }
 
-export function summarize(a: PaseoAgent) {
+/** An agent as the tools and resources show it. `background`: its background tasks, when known. */
+export function summarize(a: PaseoAgent, background?: BackgroundTasks) {
   return {
     id: a.id,
     title: a.title,
@@ -115,7 +119,19 @@ export function summarize(a: PaseoAgent) {
     updatedAt: a.updatedAt,
     lastUserMessageAt: a.lastUserMessageAt,
     archivedAt: a.archivedAt ?? null,
+    ...(background ? { backgroundTasks: compactBackground(background) } : {}),
   };
+}
+
+/** `stale` only when there is something in it. */
+function compactBackground({ stale, ...rest }: BackgroundTasks) {
+  return stale.length ? { ...rest, stale } : rest;
+}
+
+/** Summaries of several agents, with their background tasks when a tracker is configured. */
+export async function summarizeAll(agents: readonly PaseoAgent[], background?: BackgroundTracker) {
+  const tasks = background ? await background.readMany(agents) : undefined;
+  return agents.map((a) => summarize(a, tasks?.get(a.id)));
 }
 
 /** Accepts a full agent id or a unique prefix (like the short ids `paseo ls` shows). */
@@ -185,7 +201,7 @@ export function registerTools(server: McpServer, ctx: ToolContext): string[] {
     {
       title: "List Paseo agents",
       description:
-        "List coding agents (Claude Code / Codex chats) managed by Paseo with status, title, cwd, account and whether they need attention (finished, error, or waiting for a permission). Use this first to get agent ids.",
+        "List coding agents (Claude Code / Codex chats) managed by Paseo with status, title, cwd, account and whether they need attention (finished, error, or waiting for a permission). `backgroundTasks.count` > 0 means the agent still works in the background (subagents, shells, monitors) even when its status is idle. Use this first to get agent ids.",
       inputSchema: {
         status: z
           .array(z.enum(["initializing", "idle", "running", "error", "closed"]))
@@ -221,7 +237,7 @@ export function registerTools(server: McpServer, ctx: ToolContext): string[] {
       return ok({
         count: entries.length,
         more: Boolean(pageInfo.nextCursor),
-        agents: entries.map((e) => summarize(e.agent)),
+        agents: await summarizeAll(entries.map((e) => e.agent), ctx.background),
         ...(cursor ? { events_cursor: cursor } : {}),
       });
     }),
@@ -232,11 +248,11 @@ export function registerTools(server: McpServer, ctx: ToolContext): string[] {
     {
       title: "Get Paseo agent",
       description:
-        "Current state of one agent: status, pending permission requests (with requestId), last error, labels. Accepts a full id or a unique prefix.",
+        "Current state of one agent: status, pending permission requests (with requestId), last error, labels, and backgroundTasks (subagents, shells and monitors it still runs after its turn; count > 0 = busy). Accepts a full id or a unique prefix.",
       inputSchema: { agent_id: z.string() },
       annotations: { readOnlyHint: true },
     },
-    safe(async ({ agent_id }) => ok(summarize(await snapshot(await resolve(agent_id))))),
+    safe(async ({ agent_id }) => ok((await summarizeAll([await snapshot(await resolve(agent_id))], ctx.background))[0])),
   );
 
   server.registerTool(
@@ -357,7 +373,7 @@ export function registerTools(server: McpServer, ctx: ToolContext): string[] {
       {
         title: "Wait for agent events",
         description: [
-          "Get what happened to Paseo agents since your last call, waiting until something happens: agent created, turn started, turn ended (finished/error/limit), permission requested/resolved, archived, closed.",
+          "Get what happened to Paseo agents since your last call, waiting until something happens: agent created, turn started, turn ended (finished/error/limit), permission requested/resolved, archived, closed, background tasks changed (every event carries backgroundTasks, the agent's running background task count).",
           "Use it instead of polling paseo_list_agents. How to use the cursor:",
           "1. Start with paseo_list_agents; its events_cursor marks the moment of that list. Or call this tool without cursor, which returns no events and a fresh next_cursor.",
           "2. Call again with cursor = the next_cursor of the previous result, always. It returns at once if events are pending, else waits up to timeout_sec.",
@@ -528,6 +544,7 @@ export function registerTools(server: McpServer, ctx: ToolContext): string[] {
         outcome: r.status,
         error: r.error,
         pendingPermissions: r.final ? summarize(r.final).pendingPermissions : [],
+        ...(r.final && ctx.background ? { backgroundTasks: (await ctx.background.read(r.final)).count } : {}),
         lastMessage: r.lastMessage ? clip(r.lastMessage, 8000) : null,
         lastMessageNote: UNTRUSTED_NOTE,
       });

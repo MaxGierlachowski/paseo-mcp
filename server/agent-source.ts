@@ -5,9 +5,12 @@
  * what changed in between, so nothing is silently skipped.
  */
 import type { PaseoAgent, PaseoApi } from "@getpaseo/client";
+import type { BackgroundTracker } from "./background.js";
 import { isLimitError, type AgentState, type EventHub, type EventInput, type PermissionAction, type PermissionInfo } from "./events.js";
 
 const RESYNC_CHECK_MS = 5_000;
+/** How often agents with background tasks are looked at again, so a task that goes stale stops counting. */
+const BACKGROUND_CHECK_MS = 60_000;
 
 /** The answers a permission request offers, without styling hints. */
 export function permissionActions(actions: readonly { id: string; label: string; behavior: "allow" | "deny" }[] | undefined): PermissionAction[] | undefined {
@@ -105,6 +108,8 @@ export interface ClientSourceOptions {
   paseo(): Promise<PaseoApi>;
   /** Called after a turn_ended to fetch a preview of the last agent message (opt-in). */
   preview?(api: PaseoApi, agentId: string): Promise<string | null>;
+  /** Background tasks per agent; a changed count becomes an agent.background_changed event. */
+  background?: BackgroundTracker;
   log?(message: string): void;
 }
 
@@ -113,6 +118,10 @@ export class ClientEventSource {
   private unsubscribe: (() => void) | null = null;
   private release: (() => Promise<void>) | null = null;
   private timer: ReturnType<typeof setInterval> | null = null;
+  private backgroundTimer: ReturnType<typeof setInterval> | null = null;
+  private stopBackground: (() => void) | null = null;
+  /** The newest snapshot per agent, to re-read background tasks when only they changed. */
+  private readonly snapshots = new Map<string, PaseoAgent>();
   private syncing: Promise<void> | null = null;
   private stopped = false;
   private connected = false;
@@ -123,6 +132,14 @@ export class ClientEventSource {
     void this.sync();
     this.timer = setInterval(() => void this.check(), RESYNC_CHECK_MS);
     this.timer.unref?.();
+    const background = this.opts.background;
+    if (background) {
+      this.stopBackground = background.onChange((agentId) => this.refreshBackground(agentId));
+      this.backgroundTimer = setInterval(() => {
+        for (const agentId of background.activeAgentIds()) this.refreshBackground(agentId);
+      }, BACKGROUND_CHECK_MS);
+      this.backgroundTimer.unref?.();
+    }
   }
 
   /** Lists again when the connection was lost or never made. */
@@ -151,8 +168,11 @@ export class ClientEventSource {
         this.release = () => result.subscription.release();
         for (const { agent } of result.entries) {
           // The first list only teaches the state; later ones (after a reconnect) report changes.
-          if (first) this.opts.hub.seed(stateOf(agent));
-          else this.apply(agent);
+          if (first) {
+            this.snapshots.set(agent.id, agent);
+            this.opts.hub.seed(stateOf(agent));
+            this.enqueue(() => this.updateBackground(agent, false));
+          } else this.apply(agent);
         }
         this.connected = true;
       } catch (e) {
@@ -170,6 +190,8 @@ export class ClientEventSource {
     if (update.kind === "upsert" && update.agent) this.apply(update.agent);
     else if (update.kind === "remove" && update.agentId) {
       const agentId = update.agentId;
+      this.snapshots.delete(agentId);
+      this.opts.background?.forget(agentId);
       // Removes also come for internal helper agents never listed; only agents we know matter.
       if (!this.opts.hub.state(agentId)) return;
       this.enqueue(async () => {
@@ -197,21 +219,56 @@ export class ClientEventSource {
   }
 
   apply(agent: PaseoAgent): Promise<void> {
+    this.snapshots.set(agent.id, agent);
     return this.enqueue(async () => {
       const hub = this.opts.hub;
+      const background = await this.readBackground(agent);
+      const changed = (n: number | undefined) => background !== null && background.count !== (n ?? 0);
+      const announce = () =>
+        hub.publish({ ...base(agent), type: "agent.background_changed", backgroundTasks: background!.count, tasks: background!.tasks, source: "client" });
+      // Before the other events, so a turn_ended already says what keeps running.
+      const known = hub.state(agent.id);
+      if (known && !isStale(known, agent) && changed(known.backgroundTasks)) announce();
       for (const input of diff(hub.state(agent.id), agent)) {
         if (input.type === "agent.turn_ended" && hub.previewChars > 0 && this.api && this.opts.preview) {
           input.preview = (await this.opts.preview(this.api, agent.id).catch(() => null)) ?? undefined;
         }
         hub.publish(input);
+        if (input.type === "agent.created" && changed(0)) announce();
       }
       if (!isStale(hub.state(agent.id), agent)) hub.seed(stateOf(agent));
     });
   }
 
+  private async readBackground(agent: PaseoAgent) {
+    return this.opts.background ? this.opts.background.read(agent).catch(() => null) : null;
+  }
+
+  /** Re-reads an agent's background tasks after a daemon event or for the stale check. */
+  private refreshBackground(agentId: string): void {
+    const agent = this.snapshots.get(agentId);
+    if (agent) void this.enqueue(() => this.updateBackground(agent, true));
+  }
+
+  /** Publishes agent.background_changed when the count differs from the hub's (or only learns it). */
+  private async updateBackground(agent: PaseoAgent, publish: boolean): Promise<void> {
+    const hub = this.opts.hub;
+    const background = await this.readBackground(agent);
+    const prev = hub.state(agent.id);
+    if (!background || !prev || background.count === prev.backgroundTasks) return;
+    if (publish) {
+      hub.publish({ ...base(agent), type: "agent.background_changed", backgroundTasks: background.count, tasks: background.tasks, source: "client" });
+    } else {
+      hub.seed({ agentId: agent.id, backgroundTasks: background.count });
+    }
+  }
+
   stop(): void {
     this.stopped = true;
     if (this.timer) clearInterval(this.timer);
+    if (this.backgroundTimer) clearInterval(this.backgroundTimer);
+    this.stopBackground?.();
+    this.opts.background?.stop();
     this.unsubscribe?.();
     void this.release?.().catch(() => {});
   }

@@ -23,5 +23,8 @@
   "events": {
     "enabled": true,
     "previewChars": 0
+  },
+  "backgroundTasks": {
+    "staleAfterHours": 3
   }
 }
