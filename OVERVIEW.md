@@ -88,6 +88,14 @@ checkout (the configured plugin directory whose manifest has id `paseo-mcp`) and
   `agent.turn.after`, `agent.permission.before/after`, `agent.archive.after`, `agent.close.after`).
   They return at once; the work runs in the background. The first report of an unknown agent fetches
   its snapshot so the event carries labels.
+- `BackgroundTracker` (`server/background.ts`) joins Paseo's background work (shells, monitors) and
+  provider subagents into `backgroundTasks` per agent, for agents whose provider process reports
+  background work. It reads each agent's subagent list once and keeps it current from the daemon events
+  `agent.provider_subagents.update` and `agent.background_work.update`; after a reconnect it reads
+  everything again. It needs the daemon client itself (`DaemonClient`), which is why the stdio entry
+  builds one instead of using `createPaseoClient`. `ClientEventSource` asks it on every snapshot, when it
+  reports a change, and once a minute for agents with tasks (stale guard), and publishes
+  `agent.background_changed` when the count differs from the hub's.
 - `registerAgentResources` adds the resources and subscribe handlers per MCP session and forwards hub
   events as notifications to sessions that subscribed. HTTP sessions keep a bounded event store, so a
   client reconnecting its SSE stream with `Last-Event-ID` gets what it missed.

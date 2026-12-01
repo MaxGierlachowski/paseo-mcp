@@ -31,6 +31,13 @@ export class LocalDaemon {
   private api: PaseoApi | null = null;
   private connecting: Promise<PaseoApi> | null = null;
 
+  /** The daemon client behind get(), for calls PaseoApi does not wrap (background tasks). */
+  async daemonClient(): Promise<DaemonClient> {
+    await this.get();
+    if (!this.client) throw new Error("Paseo daemon connection closed");
+    return this.client;
+  }
+
   /** A connected API; connects on first use and again after the connection dropped. */
   async get(): Promise<PaseoApi> {
     if (this.api && this.client?.getConnectionState().status === "connected") return this.api;

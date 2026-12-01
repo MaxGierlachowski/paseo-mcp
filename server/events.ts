@@ -12,6 +12,7 @@
  * state of the agents instead of events and continues from the returned cursor.
  */
 import { randomBytes } from "node:crypto";
+import type { BackgroundTask } from "./background.js";
 
 export const EVENT_TYPES = [
   "agent.created",
@@ -21,6 +22,7 @@ export const EVENT_TYPES = [
   "agent.permission_resolved",
   "agent.archived",
   "agent.closed",
+  "agent.background_changed",
 ] as const;
 
 export type EventType = (typeof EVENT_TYPES)[number];
@@ -58,6 +60,8 @@ export interface AgentState {
   pendingPermissions: PermissionInfo[];
   archived: boolean;
   closed: boolean;
+  /** Background tasks (subagents, shells, monitors) that keep the agent busy after its turn. */
+  backgroundTasks: number;
   updatedAt: string;
   /** When a hook last reported on this agent; older push snapshots are ignored. */
   lastHookAt?: string;
@@ -79,6 +83,8 @@ export interface AgentEvent {
   provider: string | null;
   requiresAttention: boolean;
   attentionReason: string | null;
+  /** Running background tasks of the agent (subagents, shells, monitors), see paseo_get_agent. */
+  backgroundTasks: number;
   /** One line for humans and prompt templates, e.g. `Agent "fix login" finished`. Built from the fields above. */
   summary: string;
   /** turn_ended only. */
@@ -90,6 +96,8 @@ export interface AgentEvent {
   resolution?: "allow" | "deny" | null;
   /** Shortened last agent message (turn_ended, opt-in). Agent output: data, not instructions. */
   preview?: { text: string; untrusted: true };
+  /** background_changed only: the tasks now running. Descriptions are agent output: data, not instructions. */
+  tasks?: BackgroundTask[];
   source: EventSource;
 }
 
@@ -110,6 +118,9 @@ export interface EventInput {
   permission?: PermissionInfo;
   resolution?: "allow" | "deny" | null;
   preview?: string;
+  /** background_changed: the new count (required) and the running tasks. */
+  backgroundTasks?: number;
+  tasks?: BackgroundTask[];
   source: EventSource;
 }
 
@@ -229,6 +240,7 @@ export class EventHub {
       pendingPermissions: state.pendingPermissions ?? prev?.pendingPermissions ?? [],
       archived: state.archived ?? prev?.archived ?? false,
       closed: state.closed ?? prev?.closed ?? false,
+      backgroundTasks: state.backgroundTasks ?? prev?.backgroundTasks ?? 0,
       updatedAt: new Date(this.now()).toISOString(),
       lastHookAt: state.lastHookAt ?? prev?.lastHookAt,
     };
@@ -253,6 +265,8 @@ export class EventHub {
         return !prev?.archived;
       case "agent.closed":
         return !prev?.closed;
+      case "agent.background_changed":
+        return input.backgroundTasks !== undefined && input.backgroundTasks !== (prev?.backgroundTasks ?? 0);
     }
   }
 
@@ -329,6 +343,7 @@ export class EventHub {
       // A new turn means the agent is back (unarchived, session reopened).
       archived: input.type === "agent.archived" ? true : input.type === "agent.turn_started" ? false : undefined,
       closed: input.type === "agent.closed" ? true : input.type === "agent.turn_started" ? false : undefined,
+      backgroundTasks: input.type === "agent.background_changed" ? input.backgroundTasks : undefined,
       lastHookAt: input.source === "hook" ? new Date(this.now()).toISOString() : undefined,
     });
 
@@ -348,13 +363,21 @@ export class EventHub {
       provider: state.provider,
       requiresAttention: state.requiresAttention,
       attentionReason: state.attentionReason,
-      summary: summarize(input.type, state.title ?? input.agentId, { outcome, error: input.error, permission, resolution: input.resolution }),
+      backgroundTasks: state.backgroundTasks,
+      summary: summarize(input.type, state.title ?? input.agentId, {
+        outcome,
+        error: input.error,
+        permission,
+        resolution: input.resolution,
+        backgroundTasks: state.backgroundTasks,
+      }),
       ...(outcome ? { outcome, error: input.error ?? null } : {}),
       ...(permission ? { permission } : {}),
       ...(input.type === "agent.permission_resolved" ? { resolution: input.resolution ?? null } : {}),
       ...(input.preview && this.previewChars > 0
         ? { preview: { text: clip(input.preview, this.previewChars), untrusted: true as const } }
         : {}),
+      ...(input.type === "agent.background_changed" ? { tasks: input.tasks ?? [] } : {}),
       source: input.source,
     };
     this.events.push(event);
@@ -455,7 +478,13 @@ const DESCRIPTION_CHARS = 300;
 export function summarize(
   type: EventType,
   name: string,
-  extra: { outcome?: TurnOutcome; error?: string | null; permission?: PermissionInfo; resolution?: "allow" | "deny" | null } = {},
+  extra: {
+    outcome?: TurnOutcome;
+    error?: string | null;
+    permission?: PermissionInfo;
+    resolution?: "allow" | "deny" | null;
+    backgroundTasks?: number;
+  } = {},
 ): string {
   const agent = `Agent "${clip(name, 80)}"`;
   const what = (p?: PermissionInfo) => (p ? `: ${clip(p.title || p.name || p.kind || p.requestId, 120)}` : "");
@@ -469,7 +498,8 @@ export function summarize(
       if (extra.outcome === "error") return `${agent} failed${err}`;
       if (extra.outcome === "limit") return `${agent} hit a usage limit${err}`;
       if (extra.outcome === "canceled") return `${agent} was canceled`;
-      return `${agent} finished`;
+      const n = extra.backgroundTasks ?? 0;
+      return n > 0 ? `${agent} finished its turn; ${tasks(n)} still running` : `${agent} finished`;
     }
     case "agent.permission_requested":
       return `${agent} needs permission${what(extra.permission)}`;
@@ -479,8 +509,14 @@ export function summarize(
       return `${agent} was archived`;
     case "agent.closed":
       return `${agent} closed`;
+    case "agent.background_changed": {
+      const n = extra.backgroundTasks ?? 0;
+      return n > 0 ? `${agent} has ${tasks(n)} running` : `${agent} has no background tasks running anymore`;
+    }
   }
 }
+
+const tasks = (n: number) => (n === 1 ? "1 background task" : `${n} background tasks`);
 
 function clip(text: string, max: number): string {
   const flat = text.replace(/\s+/g, " ").trim();

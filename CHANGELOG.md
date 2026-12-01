@@ -1,5 +1,26 @@
 # Changelog
 
+## 0.6.0
+
+Background tasks: whether an agent still works after its turn ended.
+
+- **`backgroundTasks`** on every agent in `paseo_list_agents`, `paseo_get_agent` and the
+  `paseo://agents` resources: `{ count, tasks: [{ id, kind, description, startedAt, lastSeenAt }],
+  stale?, known }`. `kind`: `agent` (background subagent or workflow), `shell`, `monitor`, `other`. An
+  agent that is `idle` with `count` > 0 is still busy. `paseo_wait_for_agent` returns the count.
+- **From Paseo, not guessed:** Paseo 0.17 already tracks background shells and monitors (its
+  `backgroundWork` inventory) and subagents (its provider-subagent track); paseo-mcp joins both and
+  follows them through daemon events. Only agents with a live provider process are asked, so dormant
+  agents are not loaded and subagents replayed from a transcript after a daemon restart do not count.
+- **New event `agent.background_changed`** when the count changes (with `tasks`); every event carries
+  `backgroundTasks`; `turn_ended`'s summary says what still runs. Resource subscribers are notified.
+  Webhooks can filter on the new type.
+- **Stale guard:** a task with no activity for 3 hours stops counting (listed under `stale`).
+  `backgroundTasks.staleAfterHours` in `config.json`, or `PASEO_MCP_BACKGROUND_STALE_HOURS` (both modes);
+  `0` = never.
+- The stdio server builds its daemon client directly (needed for the subagent calls); behaviour and
+  config are unchanged.
+
 ## 0.5.0
 
 Paseo 0.17 and headless Linux hosts.

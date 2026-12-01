@@ -29,6 +29,7 @@ export const EVENT_TYPE_VALUES = [
   "agent.permission_resolved",
   "agent.archived",
   "agent.closed",
+  "agent.background_changed",
 ] as const;
 
 /** How deliveries are signed: paseo-mcp's own header, Standard Webhooks (Svix-compatible) or GitHub's. */
