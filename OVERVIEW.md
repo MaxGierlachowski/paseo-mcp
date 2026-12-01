@@ -70,7 +70,10 @@ uses the same credential when its config has no password.
 
 Git installs land in a new versioned folder on every update. On every load the plugin finds its
 checkout (the configured plugin directory whose manifest has id `paseo-mcp`) and writes
-`~/.local/bin/paseo-mcp` pointing at `bin/paseo-mcp` there. A file without the marker line
+`~/.local/bin/paseo-mcp` pointing at `bin/paseo-mcp` there. It syncs again whenever
+`$PASEO_HOME/config.json` changes (polled), because an update reloads the plugin before it records the
+new checkout. If the target is gone anyway, the script itself repeats the lookup with `node -e` and
+fails with a readable message when nothing fits. A file without the marker line
 `# managed-by: paseo plugin paseo-mcp` is never touched. The plugin build (`npm ci`, `npm run build`,
 `npm prune --omit=dev`) produces the `dist/` it starts.
 

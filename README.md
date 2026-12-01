@@ -212,7 +212,7 @@ Clients that start the server as a child process don't need the HTTP server or a
 
 <p align="center"><img src="docs/plugin-stdio.png" alt="The stdio section: command, Test button, config file and sign-in status" width="460"></p>
 
-- **A stable command.** On every load the plugin writes `~/.local/bin/paseo-mcp` (another path via `PASEO_MCP_LAUNCHER`), a two-line script that starts `dist/index.js` of the current plugin checkout. Git installs land in a new folder on every update; the launcher follows them, so client configs never change. It never overwrites a file it did not write.
+- **A stable command.** On every load, and whenever `$PASEO_HOME/config.json` changes, the plugin writes `~/.local/bin/paseo-mcp` (another path via `PASEO_MCP_LAUNCHER`), a small script that starts `bin/paseo-mcp` of the current plugin checkout. Git installs land in a new folder on every update; the launcher follows them, so client configs never change. If the checkout it points at is gone anyway (an update deleted it before the launcher was rewritten), the script finds the current one in `$PASEO_HOME/config.json` at runtime, or exits with a message saying what is missing. It never overwrites a file it did not write.
 - **Test connection.** Starts the server exactly like a client does (only `PATH`, `HOME` and `PASEO_MCP_CONFIG`), lists the tools and counts the agents.
 - **Status.** Which config file the stdio server reads, its allowed roots and accounts, and how it signs in to the daemon. The local credential is shown masked and never leaves the daemon.
 - **Copyable configs** for Hermes (`command:`), Claude Code (`.mcp.json` and `claude mcp add`) and any stdio client.
