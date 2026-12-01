@@ -20,7 +20,7 @@ import {
 import { mcpSettings } from "./shared/settings.js";
 import { McpRuntime, type HookReport } from "./server/plugin/runtime.js";
 import type { PluginHookAgent } from "@getpaseo/plugin/server";
-import { syncLauncher } from "./server/plugin/launcher.js";
+import { syncLauncher, watchLauncher, type LauncherState } from "./server/plugin/launcher.js";
 import { probe, stdioStatus } from "./server/plugin/stdio.js";
 
 export default function contribute(server: PluginServerContext) {
@@ -86,18 +86,22 @@ export default function contribute(server: PluginServerContext) {
     .then(() => runtime.start())
     .catch((e: unknown) => console.error({ err: e }, "paseo-mcp: could not read settings"));
 
-  // stdio clients get a stable command that follows plugin updates.
+  // stdio clients get a stable command that follows plugin updates: synced on load and again
+  // whenever config.json changes, because an update reloads the plugin before it records the new
+  // checkout there.
+  const onLauncher = (state: LauncherState) => {
+    if (state.status === "foreign-file") {
+      console.warn(`paseo-mcp: ${state.launcherPath} exists and was not written by this plugin; left untouched`);
+    } else if (state.status !== "plugin-not-found" && !state.built) {
+      console.warn(`paseo-mcp: ${state.entry} is missing; run npm run build in the plugin checkout`);
+    } else if (state.status === "written") {
+      console.info(`paseo-mcp: launcher written at ${state.launcherPath} for ${state.pluginDirectory}`);
+    }
+  };
   void syncLauncher()
-    .then((state) => {
-      if (state.status === "foreign-file") {
-        console.warn(`paseo-mcp: ${state.launcherPath} exists and was not written by this plugin; left untouched`);
-      } else if (state.status !== "plugin-not-found" && !state.built) {
-        console.warn(`paseo-mcp: ${state.entry} is missing; run npm run build in the plugin checkout`);
-      } else if (state.status === "written") {
-        console.info(`paseo-mcp: launcher written at ${state.launcherPath}`);
-      }
-    })
+    .then(onLauncher)
     .catch((e: unknown) => console.error({ err: e }, "paseo-mcp: could not write the launcher"));
+  cleanups.push(watchLauncher(onLauncher));
 
   server.handle(statusRpc, () => runtime.status());
   server.handle(stdioStatusRpc, () => stdioStatus());

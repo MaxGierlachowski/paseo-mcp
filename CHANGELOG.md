@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.6.1
+
+The stdio launcher survives plugin updates.
+
+- **Fixed:** after `paseo plugin update`, `~/.local/bin/paseo-mcp` could still point at the deleted
+  old checkout, and stdio clients failed with `MCP error -32000: Connection closed`. Paseo reloads the
+  plugin before it records the new checkout in `$PASEO_HOME/config.json`, so the sync on load still
+  saw the old path. The plugin now also re-syncs the launcher whenever `config.json` changes.
+- **Self-healing launcher:** if the checkout it points at is gone, the script looks the current one up
+  in `$PASEO_HOME/config.json` at runtime (the plugin whose `paseo-plugin.json` has id `paseo-mcp`;
+  without `PASEO_HOME` in the client's environment it uses the daemon's). If none is found it exits
+  with a message saying why (no such plugin, unreadable config, checkout without `bin/paseo-mcp`)
+  instead of closing the connection silently. Paths are shell-quoted. Existing launchers are rewritten
+  on the first load of 0.6.1.
+
 ## 0.6.0
 
 Background tasks: whether an agent still works after its turn ended.
