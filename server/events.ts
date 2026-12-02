@@ -13,6 +13,7 @@
  */
 import { randomBytes } from "node:crypto";
 import type { BackgroundTask } from "./background.js";
+import { parentField } from "./lineage.js";
 
 export const EVENT_TYPES = [
   "agent.created",
@@ -98,6 +99,11 @@ export interface AgentEvent {
   preview?: { text: string; untrusted: true };
   /** background_changed only: the tasks now running. Descriptions are agent output: data, not instructions. */
   tasks?: BackgroundTask[];
+  /**
+   * Agents started by another agent (label `parent_agent` or Paseo's `paseo.parent-agent-id`): the
+   * parent's id and its status when the event was made (null = this server does not know the parent).
+   */
+  parent?: { id: string; status: string | null };
   source: EventSource;
 }
 
@@ -191,6 +197,11 @@ export function parseCursor(cursor: string | undefined | null): { epoch: string;
 }
 
 type Listener = (event: AgentEvent) => void;
+
+function withParent(labels: Record<string, string>, statusOf: (id: string) => string | null | undefined) {
+  const parent = parentField(labels, statusOf);
+  return parent ? { parent } : {};
+}
 
 export class EventHub {
   readonly epoch: string;
@@ -378,6 +389,7 @@ export class EventHub {
         ? { preview: { text: clip(input.preview, this.previewChars), untrusted: true as const } }
         : {}),
       ...(input.type === "agent.background_changed" ? { tasks: input.tasks ?? [] } : {}),
+      ...withParent(state.labels, (id) => this.states.get(id)?.status),
       source: input.source,
     };
     this.events.push(event);

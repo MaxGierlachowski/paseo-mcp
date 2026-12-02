@@ -9,6 +9,7 @@ import { z } from "zod";
 import { checkCwd, expandHome, type ToolConfig } from "./config.js";
 import type { BackgroundTasks, BackgroundTracker } from "./background.js";
 import { andFilter, EVENT_TYPES, type EventFilter, type EventHub } from "./events.js";
+import { DEFAULT_INHERIT_LABELS, envParentId, lineageLabels, PARENT_LABEL, type ParentInfo } from "./lineage.js";
 
 /** `read`: only the list/read tools. `full`: all tools. */
 export type Scope = "read" | "full";
@@ -39,6 +40,8 @@ export interface ToolContext {
   paseo(): Promise<PaseoApi>;
   /** Defaults to "full". The global readOnly applies on top. */
   scope?: Scope;
+  /** Environment the server runs in (tests); defaults to process.env. Read for the parent agent id. */
+  env?: NodeJS.ProcessEnv;
   /** Value of the `origin` label on agents created through this server. Defaults to config().originLabel. */
   originLabel?(): string;
   /** Agent events; enables paseo_wait_for_events and the cursor in paseo_list_agents. */
@@ -195,6 +198,33 @@ export function registerTools(server: McpServer, ctx: ToolContext): string[] {
   const cfg = () => ctx.config();
   const writable = (ctx.scope ?? "full") === "full" && !cfg().readOnly;
   const resolve = async (id: string) => resolveAgent(await paseo(), id);
+
+  /** parent_agent and inherited labels for a new agent (see lineage.ts). A parent that cannot be read adds nothing. */
+  const parentLabels = async (given: Record<string, string>, config: ToolConfig): Promise<Record<string, string>> => {
+    const named = given[PARENT_LABEL]?.trim();
+    const fromEnv = envParentId(ctx.env ?? process.env, config.parentAgentEnvVar);
+    const id = fromEnv ?? named;
+    if (!id) return {};
+    let parent: ParentInfo | null = null;
+    try {
+      const a = await snapshot(await resolve(id));
+      parent = { id: a.id, status: a.status ?? null, labels: a.labels ?? {} };
+    } catch {
+      return {};
+    }
+    const out = lineageLabels(parent, given, config.inheritLabels ?? DEFAULT_INHERIT_LABELS, !!fromEnv);
+    // A stale environment adds nothing, but a parent the caller named still counts.
+    if (!out[PARENT_LABEL] && fromEnv && named && named !== fromEnv) {
+      try {
+        const a = await snapshot(await resolve(named));
+        return lineageLabels({ id: a.id, status: a.status ?? null, labels: a.labels ?? {} }, given,
+          config.inheritLabels ?? DEFAULT_INHERIT_LABELS, false);
+      } catch {
+        return {};
+      }
+    }
+    return out;
+  };
 
   server.registerTool(
     "paseo_list_agents",
@@ -441,7 +471,7 @@ export function registerTools(server: McpServer, ctx: ToolContext): string[] {
           .record(z.string(), z.string())
           .optional()
           .describe(
-            'Labels on the new agent. They come back in every event of this agent (paseo_wait_for_events, webhooks), so put a reference to yourself here, e.g. {"origin_ref":"<your session or chat id>"}. "origin" is set by the server.',
+            'Labels on the new agent. They come back in every event of this agent (paseo_wait_for_events, webhooks), so put a reference to yourself here, e.g. {"origin_ref":"<your session or chat id>"}. "origin" is set by the server. Inside a Paseo agent, parent_agent and the parent\'s origin_ref/hermes_* labels are added automatically.',
           ),
       },
       annotations: { destructiveHint: false, openWorldHint: true },
@@ -457,7 +487,10 @@ export function registerTools(server: McpServer, ctx: ToolContext): string[] {
       const accountName = args.account ?? config.defaultAccount;
       const env: Record<string, string> = {};
       const origin = ctx.originLabel?.() ?? config.originLabel;
-      const labels: Record<string, string> = { ...labelsFromMeta(extra?._meta, config.metaLabels), ...(args.labels ?? {}), origin };
+      const given: Record<string, string> = { ...labelsFromMeta(extra?._meta, config.metaLabels), ...(args.labels ?? {}) };
+      const lineage = await parentLabels(given, config);
+      const labels: Record<string, string> = { ...lineage, ...given, origin };
+      if (lineage[PARENT_LABEL]) labels[PARENT_LABEL] = lineage[PARENT_LABEL];
       if (accountName) {
         const acc = config.accounts[accountName];
         if (!acc) throw new Error(`Unknown account "${accountName}". Use paseo_list_accounts.`);
@@ -484,6 +517,7 @@ export function registerTools(server: McpServer, ctx: ToolContext): string[] {
       });
       return ok({
         id: handle.id,
+        ...(labels[PARENT_LABEL] ? { parent_agent: labels[PARENT_LABEL] } : {}),
         account: accountName ?? null,
         provider: selection,
         mode: args.mode ?? config.defaultMode ?? null,

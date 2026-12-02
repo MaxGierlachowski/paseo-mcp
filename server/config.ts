@@ -32,6 +32,14 @@ const ConfigSchema = z.object({
   originLabel: z.string().default("hermes"),
   /** Copies fields of a tools/call `_meta` onto new agents' labels: {"<metaKey or a.b path>": "<label>"}. */
   metaLabels: z.record(z.string(), z.string()).default({}),
+  /**
+   * Environment variable naming the Paseo agent this server runs inside (Paseo sets PASEO_AGENT_ID for
+   * an agent's processes). New agents then get parent_agent=<that id> and the parent's inheritLabels.
+   * "" turns it off. Default PASEO_AGENT_ID.
+   */
+  parentAgentEnvVar: z.string().optional(),
+  /** Labels a new agent copies from its parent agent when the caller does not set them. */
+  inheritLabels: z.array(z.string()).optional(),
   /** true = only list/read tools are exposed. */
   readOnly: z.boolean().default(false),
   /** Agent events: paseo_wait_for_events and the paseo://agents resources. */

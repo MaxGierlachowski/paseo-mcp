@@ -129,6 +129,8 @@ Named `paseo-agents` because agents running inside Paseo already have an MCP ser
 | `accountEnvVar` | `CLAUDE_CONFIG_DIR` | Env var set on new agents to the account's `configDir` |
 | `originLabel` | `hermes` | Value of the `origin` label on every agent this server starts |
 | `metaLabels` | `{}` | Copies fields of a `tools/call` request's `_meta` onto the labels of agents it creates: `{"<key or a.b path>": "<label>"}`, e.g. `{"conversationId": "origin_ref"}`. See [Who started it](#who-started-it-labels-in-every-event) |
+| `parentAgentEnvVar` | `PASEO_AGENT_ID` | Environment variable naming the Paseo agent this server runs inside; new agents get `parent_agent` and inherit labels from it. `""` = off. See [Who started it](#who-started-it-labels-in-every-event) |
+| `inheritLabels` | `origin_ref`, `hermes_session_key`, `hermes_session_id`, `hermes_profile`, `hermes_platform`, `hermes_chat_id`, `hermes_thread_id` | Labels a new agent copies from its parent agent when the caller did not set them |
 | `readOnly` | `false` | Only list/read tools. Also `PASEO_MCP_READONLY=1` |
 | `events` | on | `{ enabled, previewChars, bufferSize, ttlMinutes }`, defaults `true`, `0`, `1000`, `60`. See [Events](#events) |
 | `backgroundTasks` | `{ staleAfterHours: 3 }` | A background task with no activity for this long stops counting; `0` = never. `PASEO_MCP_BACKGROUND_STALE_HOURS` wins (also in plugin mode). See [Background tasks](#background-tasks) |
@@ -435,12 +437,15 @@ Every event also has `id` (= its cursor `<epoch>:<seq>`), `epoch`, `seq`, `at`, 
 }
 ```
 
+An agent started by another agent also has `"parent": {"id": "<parent agent id>", "status": "running"}` (see below).
+
 ### Who started it: labels in every event
 
 Labels of an agent come back in every event about it, in all three ways of receiving them. A client that starts agents can therefore tag them with a reference to itself and route the events back:
 
 - **`origin`** is always set by the server (stdio: `originLabel`; plugin: the token's origin, the global origin label, or the token label). Filter on it: `labels: {"origin": "hermes"}`.
 - **`origin_ref`** (convention): an opaque reference to whatever started the agent, e.g. the client's session, conversation or chat id. Pass it in `paseo_create_agent`'s `labels`: `{"origin_ref": "<your id>"}`. Add further labels for routing if your receiver needs them (e.g. a chat and a thread id).
+- **`parent_agent`**: the agent that started this one. A stdio paseo-mcp that runs inside a Paseo agent (an agent's Claude Code session started it) finds that agent in `PASEO_AGENT_ID`, which Paseo sets for every agent process. A new agent then gets `parent_agent=<that id>` and copies the parent's back-reference labels it was not given (`inheritLabels`, default `origin_ref`, `hermes_session_key`, `hermes_session_id`, `hermes_profile`, `hermes_platform`, `hermes_chat_id`, `hermes_thread_id`), so an agent of an agent reports to the same place as its parent and shows up on the same board card. The environment counts only while the agent it names is running (a process an agent started can outlive its turn and keep the variable); a `parent_agent` label the caller passes itself always counts and also inherits. Paseo's own `create_agent` tool writes `paseo.parent-agent-id`; readers should accept both. Events of such an agent carry `parent: {id, status}`, the parent's status as this server knows it (`null` = unknown), so a receiver can let a running parent handle its children. stdio config: `parentAgentEnvVar` (default `PASEO_AGENT_ID`, `""` = off), `inheritLabels`.
 - **`_meta`**: clients that send identification in a request's `_meta` can have it copied onto labels without the model passing it: `metaLabels` (stdio config, plugin: Settings → Defaults → *Labels from _meta*), e.g. `{"conversationId": "origin_ref"}`. Explicit `labels` win over `_meta`; values are cut to 200 characters.
 
 ### Three ways to receive them
