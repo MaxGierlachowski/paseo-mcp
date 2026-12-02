@@ -132,7 +132,9 @@ mcp_init() {
 }
 wait_for "HTTP endpoint" sh -c "[ \"\$(curl -s -o /dev/null -w '%{http_code}' -X POST http://127.0.0.1:$MCP_PORT/mcp)\" = 401 ]"
 # Local discovery keeps a loopback listener up before the managed file is read: wait until its token works.
+# The file was written in two steps (tokens, then roots and webhook); give the 2 s file watch one more round.
 for _ in $(seq 1 30); do code=$(mcp_init); [ "$code" = 200 ] && break; sleep 1; done
+sleep 3
 echo "initialize -> HTTP $code"; cat "$WORK/init.out"; echo
 [ "$code" = 200 ]
 PM_DIR="$PM" MCP_URL="http://127.0.0.1:$MCP_PORT/mcp" TOKEN_FULL="$(cat "$WORK/token-full")" \
