@@ -15,6 +15,16 @@ import { WebhookDispatcher, checkCustomHeaders, checkSecret, checkWebhookUrl, ge
 import { randomUUID } from "node:crypto";
 import { unwatchFile, watchFile } from "node:fs";
 import { isManagedId, loadManaged, managedPath, mergeManaged, type ManagedConfig } from "../managed.js";
+import {
+  DISCOVERY_VERSION,
+  discoveryPath,
+  discoveryTokenRecord,
+  newDiscoveryToken,
+  readDiscoveryToken,
+  removeDiscoveryFile,
+  withDiscovery,
+  writeDiscoveryFile,
+} from "../discovery.js";
 import type { PaseoApi } from "@getpaseo/client";
 import { backgroundStaleMs, type ToolConfig } from "../config.js";
 import {
@@ -103,6 +113,10 @@ export class McpRuntime {
   private managed: ManagedConfig | null = null;
   private managedError: string | null = null;
   private readonly managedFile = managedPath();
+  private readonly discoveryFile = discoveryPath();
+  /** The token the discovery file carries (read from it, or made when there is none). */
+  private discoveryToken: { token: string; createdAt: string } | null = null;
+  private discoveryWritten = false;
   private watching = false;
   private server: McpHttpServer | null = null;
   private error: string | null = null;
@@ -147,6 +161,15 @@ export class McpRuntime {
       watchFile(this.managedFile, { interval: MANAGED_POLL_MS, persistent: false }, () => {
         if (this.readManaged()) void this.enqueue();
       });
+      // A rotation (`paseo-mcp-admin local rotate`) or a deleted file: take the new token or make one.
+      watchFile(this.discoveryFile, { interval: MANAGED_POLL_MS, persistent: false }, () => {
+        if (!this.discoveryToken) return;
+        const onDisk = readDiscoveryToken(this.discoveryFile);
+        if (onDisk?.token === this.discoveryToken.token) return;
+        this.discoveryToken = onDisk;
+        console.info(`paseo-mcp: discovery token ${onDisk ? "rotated" : "file removed; making a new one"}`);
+        void this.enqueue();
+      });
     }
   }
 
@@ -184,15 +207,53 @@ export class McpRuntime {
 
   private enqueue(): Promise<void> {
     this.queue = this.queue
-      .then(() => this.applyNow(mergeManaged(this.uiSettings, this.managed)))
+      .then(() => this.applyNow(this.effective(mergeManaged(this.uiSettings, this.managed))))
       .catch((e) => {
         console.error({ err: e }, "paseo-mcp: applying settings failed");
       });
     return this.queue;
   }
 
+  /** Discovery on: make sure there is a token (the file's, else a new one). Off: drop it and the file. */
+  private effective(merged: McpSettings): McpSettings {
+    if (!merged.discovery.enabled) {
+      if (this.discoveryToken || this.discoveryWritten) removeDiscoveryFile(this.discoveryFile);
+      this.discoveryToken = null;
+      this.discoveryWritten = false;
+      return merged;
+    }
+    this.discoveryToken ??= readDiscoveryToken(this.discoveryFile) ?? newDiscoveryToken();
+    return withDiscovery(merged, this.discoveryToken);
+  }
+
+  /** Writes the discovery file with the token and the current URL (or why there is none). */
+  private publishDiscovery(): void {
+    if (!this.discoveryToken || this.stopped) return;
+    try {
+      writeDiscoveryFile(this.discoveryFile, {
+        version: DISCOVERY_VERSION,
+        url: this.server?.url ?? null,
+        token: this.discoveryToken.token,
+        scope: "read",
+        tokenId: discoveryTokenRecord(this.discoveryToken).id,
+        createdAt: this.discoveryToken.createdAt,
+        updatedAt: new Date().toISOString(),
+        error: this.error,
+        server: `paseo-mcp ${VERSION}`,
+      });
+      this.discoveryWritten = true;
+    } catch (e) {
+      console.warn(`paseo-mcp: cannot write the discovery file ${this.discoveryFile}: ${(e as Error).message}`);
+    }
+  }
+
   private async applyNow(next: McpSettings): Promise<void> {
     if (this.stopped) return;
+    await this.applyListener(next);
+    this.publishDiscovery();
+  }
+
+  private async applyListener(next: McpSettings): Promise<void> {
     const prev = this.settings;
     this.settings = next;
 
@@ -447,12 +508,16 @@ export class McpRuntime {
         webhooks: this.managed?.webhooks.length ?? 0,
         error: this.managedError,
       },
+      discovery: { enabled: this.settings.discovery.enabled, path: this.discoveryFile, written: this.discoveryWritten },
     };
   }
 
   async stop(): Promise<void> {
     this.stopped = true;
-    if (this.watching) unwatchFile(this.managedFile);
+    if (this.watching) {
+      unwatchFile(this.managedFile);
+      unwatchFile(this.discoveryFile);
+    }
     this.watching = false;
     await this.queue;
     await this.server?.close();

@@ -24,6 +24,14 @@ export const StatusSchema = z.object({
       error: z.string().nullable(),
     })
     .optional(),
+  /** Local discovery file: where it is and whether local clients can use it. */
+  discovery: z
+    .object({
+      enabled: z.boolean(),
+      path: z.string(),
+      written: z.boolean(),
+    })
+    .optional(),
 });
 
 export type McpStatus = z.infer<typeof StatusSchema>;

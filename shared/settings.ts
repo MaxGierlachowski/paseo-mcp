@@ -93,6 +93,12 @@ export const McpSettingsSchema = z.object({
     })
     .default({ previewChars: 0 }),
   webhooks: z.array(WebhookSchema).default([]),
+  /**
+   * Local discovery: write `$PASEO_HOME/paseo-mcp.local.json` (mode 600) with the endpoint URL and a
+   * generated read token, so local clients connect without setup. Keeps a loopback listener on even
+   * while `http.enabled` is off.
+   */
+  discovery: z.object({ enabled: z.boolean().default(true) }).default({ enabled: true }),
 });
 
 export type McpSettings = z.infer<typeof McpSettingsSchema>;

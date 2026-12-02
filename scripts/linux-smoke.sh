@@ -131,10 +131,40 @@ mcp_init() {
     --data '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"curl","version":"0"}}}'
 }
 wait_for "HTTP endpoint" sh -c "[ \"\$(curl -s -o /dev/null -w '%{http_code}' -X POST http://127.0.0.1:$MCP_PORT/mcp)\" = 401 ]"
-code=$(mcp_init); echo "initialize -> HTTP $code"; cat "$WORK/init.out"; echo
+# Local discovery keeps a loopback listener up before the managed file is read: wait until its token works.
+# The file was written in two steps (tokens, then roots and webhook); give the 2 s file watch one more round.
+for _ in $(seq 1 30); do code=$(mcp_init); [ "$code" = 200 ] && break; sleep 1; done
+sleep 3
+echo "initialize -> HTTP $code"; cat "$WORK/init.out"; echo
 [ "$code" = 200 ]
 PM_DIR="$PM" MCP_URL="http://127.0.0.1:$MCP_PORT/mcp" TOKEN_FULL="$(cat "$WORK/token-full")" \
   TOKEN_READ="$(cat "$WORK/token-read")" WORK_DIR="$WORK/work" node "$HERE/smoke/check-http.mjs"
+
+say "Local discovery file"
+DISC="$PASEO_HOME/paseo-mcp.local.json"
+wait_for "discovery file with the URL" sh -c "grep -q '\"url\": \"http://127.0.0.1:$MCP_PORT/mcp\"' '$DISC'"
+[ "$(stat -c '%a' "$DISC")" = 600 ]
+node "$PM/dist/admin.js" local show
+DISC_FILE="$DISC" node -e '
+  const d = JSON.parse(require("node:fs").readFileSync(process.env.DISC_FILE, "utf8"));
+  const h = { Authorization: "Bearer " + d.token, "Content-Type": "application/json", Accept: "application/json, text/event-stream" };
+  const post = (body, sid) => fetch(d.url, { method: "POST", headers: sid ? { ...h, "Mcp-Session-Id": sid, "Mcp-Protocol-Version": "2025-06-18" } : h, body: JSON.stringify(body) });
+  (async () => {
+    const init = await post({ jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "discovery", version: "0" } } });
+    if (init.status !== 200) throw new Error("initialize " + init.status);
+    const sid = init.headers.get("mcp-session-id");
+    await init.text();
+    await post({ jsonrpc: "2.0", method: "notifications/initialized" }, sid);
+    const raw = await (await post({ jsonrpc: "2.0", id: 2, method: "tools/list" }, sid)).text();
+    const json = raw.trim().startsWith("{") ? raw : raw.split("\n").filter((l) => l.startsWith("data:")).map((l) => l.slice(5)).join("");
+    const names = JSON.parse(json).result.tools.map((t) => t.name);
+    if (!names.includes("paseo_wait_for_events")) throw new Error("read tools missing: " + names);
+    if (names.includes("paseo_create_agent")) throw new Error("discovery token must be read-only: " + names);
+    console.log("discovery token: read tools only");
+  })().catch((e) => { console.error(e); process.exit(1); });'
+OLD_TOKEN=$(node -p 'JSON.parse(require("node:fs").readFileSync(process.argv[1], "utf8")).token' "$DISC")
+node "$PM/dist/admin.js" local rotate
+wait_for "rotated discovery token rejected" sh -c "[ \"\$(curl -s -o /dev/null -w '%{http_code}' -X POST http://127.0.0.1:$MCP_PORT/mcp -H 'Authorization: Bearer $OLD_TOKEN' -H 'Content-Type: application/json' -H 'Accept: application/json, text/event-stream' --data '{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{\"protocolVersion\":\"2025-06-18\",\"capabilities\":{},\"clientInfo\":{\"name\":\"x\",\"version\":\"0\"}}}')\" = 401 ]"
 
 say "Webhook deliveries"
 wait_for "a turn_ended delivery" grep -q 'agent.turn_ended' "$WORK/deliveries.jsonl"

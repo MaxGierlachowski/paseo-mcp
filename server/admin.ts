@@ -10,6 +10,7 @@
  *   paseo-mcp-admin hash            (token on stdin → hex SHA-256, for the file's "hash" field)
  *   paseo-mcp-admin check           (validates the file; exit 1 if invalid)
  *   paseo-mcp-admin path            (prints the file's path)
+ *   paseo-mcp-admin local show|rotate|path   (the local discovery file; rotate = new read token)
  *
  * Global: --file PATH (default $PASEO_MCP_MANAGED, else $PASEO_HOME/paseo-mcp.managed.json).
  * The token is printed once on stdout (or written to --out with mode 600) and stored only as a hash.
@@ -20,6 +21,7 @@ import { parseArgs } from "node:util";
 import { generateToken, hashToken } from "./auth.js";
 import { expandHome } from "./config.js";
 import { loadManaged, managedPath, resolveManaged } from "./managed.js";
+import { discoveryPath, newDiscoveryToken, type DiscoveryFile, DISCOVERY_TOKEN_ID, DISCOVERY_VERSION } from "./discovery.js";
 
 type Json = Record<string, unknown>;
 
@@ -33,6 +35,9 @@ Commands:
   hash                                    Reads a token on stdin, prints its hex SHA-256
   check                                   Validates the managed file
   path                                    Prints the managed file's path
+  local show                              The local discovery file: URL, token id, age (never the token)
+  local rotate                            New read token in the discovery file; the old one stops working
+  local path                              Prints the discovery file's path
 
 The file defaults to $PASEO_MCP_MANAGED, else $PASEO_HOME/paseo-mcp.managed.json.`;
 
@@ -130,6 +135,7 @@ async function main(argv: string[]): Promise<number> {
     else console.log(`${path}: ok, ${result.config.tokens.length} token(s), ${result.config.webhooks.length} webhook(s)`);
     return 0;
   }
+  if (cmd === "local") return local(sub, values.json === true);
   if (cmd !== "token") throw new UsageError(`unknown command "${cmd}"`);
 
   const doc = readFile(path);
@@ -181,6 +187,42 @@ async function main(argv: string[]): Promise<number> {
     return 0;
   }
   throw new UsageError(`unknown token command "${sub ?? ""}"`);
+}
+
+/** The discovery file the running plugin writes (see discovery.ts). */
+function local(sub: string | undefined, json: boolean): number {
+  const path = discoveryPath();
+  if (sub === "path") {
+    console.log(path);
+    return 0;
+  }
+  let doc: Partial<DiscoveryFile> = {};
+  if (existsSync(path)) doc = readFile(path) as Partial<DiscoveryFile>;
+  if (sub === "show") {
+    if (!doc.token) {
+      console.error(`${path}: no discovery file (is the plugin running with discovery on?)`);
+      return 1;
+    }
+    const view = { path, url: doc.url ?? null, tokenId: doc.tokenId ?? null, scope: doc.scope ?? null, createdAt: doc.createdAt ?? null, updatedAt: doc.updatedAt ?? null, error: doc.error ?? null };
+    if (json) console.log(JSON.stringify(view, null, 2));
+    else console.log(`${path}\nurl ${view.url ?? "(not listening)"}\ntoken ${view.tokenId} (${view.scope}), created ${view.createdAt}${view.error ? `\nerror ${view.error}` : ""}`);
+    return 0;
+  }
+  if (sub === "rotate") {
+    const fresh = newDiscoveryToken();
+    const next: DiscoveryFile = {
+      version: DISCOVERY_VERSION,
+      url: doc.url ?? null,
+      scope: "read",
+      tokenId: DISCOVERY_TOKEN_ID,
+      ...fresh,
+      updatedAt: fresh.createdAt,
+    };
+    writeFileAtomic(path, `${JSON.stringify(next, null, 2)}\n`);
+    console.error(`new discovery token in ${path}; the running plugin takes it within a few seconds`);
+    return 0;
+  }
+  throw new UsageError(`unknown local command "${sub ?? ""}"`);
 }
 
 main(process.argv.slice(2)).then(

@@ -208,6 +208,29 @@ claude mcp add --transport http paseo-agents http://127.0.0.1:6790/mcp --header 
 
 Any other client: Streamable HTTP, URL `http://127.0.0.1:6790/mcp`, header `Authorization: Bearer <token>`.
 
+### Local discovery: no token to copy
+
+Local tools that only watch (the [Hermes bridge](https://github.com/MaxGierlachowski/hermes-paseo-bridge), a script) need no setup. With **Local discovery** on (the default), the plugin writes `$PASEO_HOME/paseo-mcp.local.json` (default `~/.paseo/paseo-mcp.local.json`, another path via `PASEO_MCP_DISCOVERY`):
+
+```json
+{
+  "version": 1,
+  "url": "http://127.0.0.1:6790/mcp",
+  "token": "pmcp_…",
+  "scope": "read",
+  "tokenId": "local:discovery",
+  "createdAt": "…", "updatedAt": "…", "error": null, "server": "paseo-mcp 0.8.0"
+}
+```
+
+A client reads `url` and `token` and connects with `Authorization: Bearer <token>`. `url` is `null` (and `error` says why) while the server cannot listen, e.g. on a taken port. While discovery is on, the plugin keeps a loopback-only listener (`127.0.0.1:<port>`) even if **Enabled** is off; turned on, the server runs as configured above.
+
+- **Only this user, only this machine.** The file is mode `600` in Paseo's home (mode `700`); the server only listens on loopback unless you enabled it on another address yourself. Anyone who can read the file can already read the daemon's own credentials in the same folder.
+- **Only `read`.** The token lists and reads agents and waits for events; it cannot start, steer, answer or stop agents. Clients that need that get their own `full` token.
+- **Rotatable.** `paseo-mcp-admin local rotate` (or deleting the file) makes a new token; the plugin takes it within seconds and closes the old token's sessions. Clients read the file again when they get `401`. `paseo-mcp-admin local show` prints URL, token id and age, never the token.
+- **Off:** the **Local discovery** switch, or `"discovery": {"enabled": false}` in the managed settings file. The file is removed and the token stops working.
+- The token is persisted only in this file and kept as a hash in the plugin, like every other token. It survives daemon restarts.
+
 ### stdio clients through the plugin
 
 Clients that start the server as a child process don't need the HTTP server or a token. The plugin helps there too:
@@ -223,7 +246,7 @@ The stdio server keeps its own config file (`~/.config/paseo-mcp/config.json`); 
 
 ### Security model
 
-- **Off by default.** Turned on, the server binds to `127.0.0.1`. Other addresses must be entered explicitly and come with a warning on the screen.
+- **Off by default, except for local discovery.** The discovery listener binds to `127.0.0.1` only and accepts the same tokens (plus the discovery file's `read` token, see above). Turned on, the server binds to `127.0.0.1`. Other addresses must be entered explicitly and come with a warning on the screen.
 - **A token on every request**, also from localhost. Missing or wrong: `401`. Tokens are 32 random bytes (`pmcp_…`), stored only as SHA-256 hashes with `createdAt`, compared in constant time. When a token was last used is kept in `$PASEO_HOME/paseo-mcp.json`.
 - **Revoking** a token removes its hash; its next request gets `401` and its open sessions are closed at once.
 - **Scopes.** A session registers only the tools of its token's scope: `read` gets the list/read tools and events, `full` everything. The global read-only switch applies on top. A token can also be limited to agents with certain labels (e.g. `origin=hermes`) for its events and resources.
