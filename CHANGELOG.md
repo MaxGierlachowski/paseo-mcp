@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.7.0
+
+Agents started by agents know their parent and report to the same place.
+
+- **`parent_agent`:** a stdio paseo-mcp running inside a Paseo agent (Paseo sets `PASEO_AGENT_ID` for
+  every agent process) labels each agent it starts with `parent_agent=<that agent's id>` and copies
+  the parent's back-reference labels the caller left empty (`inheritLabels`, default `origin_ref`,
+  `hermes_session_key`, `hermes_session_id`, `hermes_profile`, `hermes_platform`, `hermes_chat_id`,
+  `hermes_thread_id`). A sub-agent thereby reports to the same session, and a board puts it on the
+  parent's card. The environment only counts while the agent it names is running, so a service an
+  agent restarted (and which inherited the variable) does not adopt every agent it starts. A
+  `parent_agent` label the caller passes itself always counts and also inherits. `paseo_create_agent`
+  returns `parent_agent`. stdio config: `parentAgentEnvVar` (`""` = off), `inheritLabels`.
+- **`parent` on events:** events of an agent with `parent_agent` (or Paseo's own
+  `paseo.parent-agent-id`) carry `parent: {id, status}`, the parent's status at that moment, so a
+  receiver can leave a running parent to orchestrate its children and step in once it stopped.
+
 ## 0.6.1
 
 The stdio launcher survives plugin updates.
