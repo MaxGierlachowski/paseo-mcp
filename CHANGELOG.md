@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.8.0
+
+Local clients find the endpoint and get a token by themselves.
+
+- **Local discovery** (`discovery.enabled`, default on): the plugin writes
+  `$PASEO_HOME/paseo-mcp.local.json` (mode 600; `PASEO_MCP_DISCOVERY` for another path) with the HTTP
+  endpoint's URL and a generated token of scope `read`. A local client such as the Hermes bridge
+  reads it and connects without anyone creating or copying a token. While discovery is on, a
+  loopback-only listener runs even when the HTTP switch is off. The token survives restarts, is
+  stored in the plugin only as a hash, and is rotated by `paseo-mcp-admin local rotate` or by
+  deleting the file (old sessions close within seconds). Switch: settings screen, or
+  `"discovery": {"enabled": false}` in the managed file.
+- **`paseo-mcp-admin local show|rotate|path`.** `show` prints URL, token id and age, never the token.
+- Status reports the discovery file (`discovery: {enabled, path, written}`).
+
 ## 0.7.0
 
 Agents started by agents know their parent and report to the same place.

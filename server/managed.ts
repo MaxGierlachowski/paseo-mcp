@@ -84,6 +84,7 @@ export const ManagedFileSchema = z
     metaLabels: Labels.optional(),
     readOnly: z.boolean().optional(),
     events: z.object({ previewChars: z.number().int().min(0).max(2000).optional() }).strict().optional(),
+    discovery: z.object({ enabled: z.boolean().optional() }).strict().optional(),
   })
   .strict();
 
@@ -126,6 +127,7 @@ export interface MergeableSettings {
   metaLabels: Record<string, string>;
   readOnly: boolean;
   events: { previewChars: number };
+  discovery: { enabled: boolean };
 }
 
 /** A checked managed file, ready to merge: hashes computed, secrets and headers split off. */
@@ -225,6 +227,7 @@ export function mergeManaged<S extends MergeableSettings>(ui: S, managed: Manage
     tokens: [...ui.tokens, ...managed.tokens],
     webhooks: [...ui.webhooks, ...managed.webhooks],
     events: { ...ui.events, ...stripUndefined(f.events ?? {}) },
+    discovery: { ...ui.discovery, ...stripUndefined(f.discovery ?? {}) },
     ...pick("allowedRoots", f.allowedRoots as S["allowedRoots"] | undefined),
     ...pick("accounts", f.accounts as S["accounts"] | undefined),
     ...pick("defaultAccount", f.defaultAccount as S["defaultAccount"]),

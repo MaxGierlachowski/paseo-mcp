@@ -232,9 +232,16 @@ export function makeMcpSettings(rpc: Rpc) {
           <SettingsCard>
             <SettingsSwitch
               label="Enabled"
-              hint="Off by default. Turning it on starts the server inside the Paseo daemon."
+              hint="Off by default. Turning it on serves every token on the bind address below. While it is off, Local discovery still keeps a loopback-only server for local tools."
               value={values.http.enabled}
               onValueChange={(enabled) => void update((next) => void (next.http.enabled = enabled))}
+              disabled={state.saving}
+            />
+            <SettingsSwitch
+              label="Local discovery"
+              hint="On by default. Writes paseo-mcp.local.json (mode 600) in Paseo's home with this server's URL and a generated read token, so local tools such as a Hermes plugin connect without setup. Keeps the server on loopback even while Enabled is off. Delete the file or run paseo-mcp-admin local rotate for a new token."
+              value={values.discovery.enabled}
+              onValueChange={(on) => void update((next) => void (next.discovery.enabled = on))}
               disabled={state.saving}
             />
             <SettingsRow
