@@ -155,9 +155,11 @@ DISC_FILE="$DISC" node -e '
     const sid = init.headers.get("mcp-session-id");
     await init.text();
     await post({ jsonrpc: "2.0", method: "notifications/initialized" }, sid);
-    const list = await (await post({ jsonrpc: "2.0", id: 2, method: "tools/list" }, sid)).text();
-    if (!list.includes("paseo_wait_for_events")) throw new Error("read tools missing");
-    if (list.includes("paseo_create_agent")) throw new Error("discovery token must be read-only");
+    const raw = await (await post({ jsonrpc: "2.0", id: 2, method: "tools/list" }, sid)).text();
+    const json = raw.trim().startsWith("{") ? raw : raw.split("\n").filter((l) => l.startsWith("data:")).map((l) => l.slice(5)).join("");
+    const names = JSON.parse(json).result.tools.map((t) => t.name);
+    if (!names.includes("paseo_wait_for_events")) throw new Error("read tools missing: " + names);
+    if (names.includes("paseo_create_agent")) throw new Error("discovery token must be read-only: " + names);
     console.log("discovery token: read tools only");
   })().catch((e) => { console.error(e); process.exit(1); });'
 OLD_TOKEN=$(node -p 'JSON.parse(require("node:fs").readFileSync(process.argv[1], "utf8")).token' "$DISC")
