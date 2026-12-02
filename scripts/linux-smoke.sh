@@ -131,7 +131,9 @@ mcp_init() {
     --data '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"curl","version":"0"}}}'
 }
 wait_for "HTTP endpoint" sh -c "[ \"\$(curl -s -o /dev/null -w '%{http_code}' -X POST http://127.0.0.1:$MCP_PORT/mcp)\" = 401 ]"
-code=$(mcp_init); echo "initialize -> HTTP $code"; cat "$WORK/init.out"; echo
+# Local discovery keeps a loopback listener up before the managed file is read: wait until its token works.
+for _ in $(seq 1 30); do code=$(mcp_init); [ "$code" = 200 ] && break; sleep 1; done
+echo "initialize -> HTTP $code"; cat "$WORK/init.out"; echo
 [ "$code" = 200 ]
 PM_DIR="$PM" MCP_URL="http://127.0.0.1:$MCP_PORT/mcp" TOKEN_FULL="$(cat "$WORK/token-full")" \
   TOKEN_READ="$(cat "$WORK/token-read")" WORK_DIR="$WORK/work" node "$HERE/smoke/check-http.mjs"
