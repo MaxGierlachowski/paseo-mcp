@@ -6,7 +6,7 @@
 
 An MCP server that gives Hermes, Claude Code or any other MCP client access to the coding agents running in your local Paseo: list them, read what they did, start new ones, send follow-ups, wait for results, answer permission requests.
 
-[![Paseo](https://img.shields.io/badge/Paseo-0.17-111827?style=flat-square)](https://paseo.sh)
+[![Paseo](https://img.shields.io/badge/Paseo-0.19-111827?style=flat-square)](https://paseo.sh)
 [![MCP](https://img.shields.io/badge/MCP-stdio%20%7C%20HTTP-6B46C1?style=flat-square)](https://modelcontextprotocol.io)
 [![Node](https://img.shields.io/badge/Node-%E2%89%A5%2022-339933?style=flat-square)](https://nodejs.org)
 [![License](https://img.shields.io/badge/license-Apache%202.0-2563EB?style=flat-square)](LICENSE)
@@ -67,7 +67,7 @@ Resources: `paseo://agents` (all active agents) and `paseo://agents/{id}` (one a
 
 ## Requirements
 
-- [Paseo](https://paseo.sh) **0.17** (`@getpaseo/*` 0.17.3), running (desktop app, `paseo daemon start`, or `paseo daemon run` on a headless host)
+- [Paseo](https://paseo.sh) **0.19** (`@getpaseo/*` 0.19.1), running (desktop app, `paseo daemon start`, or `paseo daemon run` on a headless host)
 - Node **22 or newer** (CI runs 24)
 - For plugin mode: plugins enabled in Paseo (`pluginsEnabled: true`). A Git install needs `npm` on the daemon's `PATH` (Paseo runs the build once); the [release tarball](#headless-linux--agentbox) needs neither npm nor network
 - An MCP client: [Hermes](https://hermes-agent.nousresearch.com), [Claude Code](https://docs.anthropic.com/en/docs/claude-code), …
@@ -274,7 +274,7 @@ Each GitHub release has `paseo-mcp-<version>.tgz` and `paseo-mcp-<version>.tgz.s
 As the user the daemon runs as, with Node 24 on the `PATH` (paths are examples; agentbox uses `/home/agentbox/.paseo` and `/opt/agentbox/vendor/paseo-mcp/<version>/`):
 
 ```sh
-npm install --global @getpaseo/cli@0.17.3
+npm install --global @getpaseo/cli@0.19.1
 export PASEO_HOME=/home/agentbox/.paseo
 
 # Daemon: loopback only, no relay, no web UI, plugins on
@@ -690,7 +690,7 @@ PASEO_MCP_CONFIG=~/.config/paseo-mcp/config.json \
 
 Layout: `server/` holds the tools (`tools.ts`), the HTTP transport (`http.ts`, `auth.ts`) and the stdio entry (`index.ts`, built to `dist/index.js`); `server/plugin/` the daemon side of the plugin; `shared/` the settings and RPC contracts; `client/` the settings screen. `index.server.ts` and `index.client.tsx` are the plugin entry points, compiled by Paseo itself. To try the plugin from a checkout, run `npm ci --ignore-scripts && npm run build && npm prune --omit=dev` in a copy of it (a directory install skips the manifest's build step, a git install runs exactly these) and `paseo plugin install <dir>`; test against a separate daemon with `--home <tmp-dir>` rather than your everyday one.
 
-Tested against Paseo daemon 0.17.3 and `@getpaseo/client` 0.17.3, on macOS and, in CI, on headless Ubuntu 24.04 (x64 and arm64) with `scripts/linux-smoke.sh`.
+Tested against Paseo daemon 0.19.1 and `@getpaseo/client` 0.19.1, on macOS and, in CI, on headless Ubuntu 24.04 (x64 and arm64) with `scripts/linux-smoke.sh`.
 
 Internals of the plugin are in [OVERVIEW.md](OVERVIEW.md), changes in [CHANGELOG.md](CHANGELOG.md).
 
