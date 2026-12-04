@@ -56,4 +56,4 @@ jobs:
       - name: Paseo daemon + plugin + stdio from the tarball
         run: scripts/linux-smoke.sh dist/paseo-mcp-*.tgz
         env:
-          PASEO_VERSION: 0.17.3
+          PASEO_VERSION: 0.19.1

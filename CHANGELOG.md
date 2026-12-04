@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.8.1
+
+- **Paseo 0.19:** `@getpaseo/client` and `@getpaseo/plugin` pinned to 0.19.1; the plugin manifest
+  requires `>=0.19.0 <0.20.0`. No code changes; typecheck, tests and a live smoke run against the
+  Paseo 0.19.1 daemon pass.
+
 ## 0.8.0
 
 Local clients find the endpoint and get a token by themselves.
