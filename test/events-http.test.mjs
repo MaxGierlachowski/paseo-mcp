@@ -72,7 +72,7 @@ test("read token sees paseo_wait_for_events and declares resource subscriptions"
   const c = await connect(reader.token);
   const names = (await c.listTools()).tools.map((t) => t.name);
   assert.ok(names.includes("paseo_wait_for_events"));
-  assert.equal(names.length, 6);
+  assert.equal(names.length, 8);
   const caps = c.getServerCapabilities();
   assert.equal(caps.resources.subscribe, true);
   assert.equal(caps.resources.listChanged, true);

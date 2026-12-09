@@ -39,6 +39,7 @@ It runs in one of two ways, with the same tools and the same [agent events](#eve
 | **Background tasks** | Whether an agent still works after its turn ended: background subagents, shells and monitors, with a count, a list and an event when the count changes. See [Background tasks](#background-tasks). |
 | **Readable transcripts** | The tail of a chat as a compact transcript: user, agent, tool calls, todos, errors. |
 | **Start agents** | New Claude Code chats with a first prompt, model, thinking level, permission mode, account and optional git worktree branch. |
+| **Workspaces** | Paseo's Project > Workspace model: list projects and workspaces, create a workspace from a folder or a new git worktree, start several agents in it, archive it. |
 | **Steer running agents** | Send follow-ups; for a running turn choose *steer* (inject) or *interrupt* (restart with the message). |
 | **Wait for results** | Block until a turn ends, fails, or needs a permission, and get the final message back. |
 | **Events instead of polling** | Agent created, turn started/ended (finished, error, limit), permission requested/resolved, archived, closed, background tasks changed. As a long-poll tool with a cursor, as MCP resource notifications, or (plugin) as signed webhooks (own scheme, Standard Webhooks or GitHub). Labels such as `origin_ref` come back in every event. |
@@ -54,14 +55,30 @@ It runs in one of two ways, with the same tools and the same [agent events](#eve
 | `paseo_read_timeline` | Last N timeline entries as a compact transcript |
 | `paseo_list_accounts` | The Claude accounts from your config |
 | `paseo_list_models` | Models of a provider as `claude/<model-id>` |
+| `paseo_list_projects` | Paseo projects (repository or folder) with id, name and root path |
+| `paseo_list_workspaces` | Active workspaces with status, kind, directory, branch and project. Filter: `project_id` |
 | `paseo_wait_for_events` | Agent events since a cursor; waits up to `timeout_sec` until one happens. See [Events](#events) |
-| `paseo_create_agent` | Start a new agent (cwd must be inside `allowedRoots`) |
+| `paseo_create_agent` | Start a new agent in `cwd` (must be inside `allowedRoots`) or in an existing workspace (`workspace_id`) |
 | `paseo_send_message` | Send a follow-up (`when_running`: `steer` or `interrupt`) |
 | `paseo_wait_for_agent` | Wait until the turn is done, failed, needs a permission, or times out |
 | `paseo_respond_permission` | Allow or deny a permission request |
 | `paseo_archive_agent` | Archive a finished agent |
+| `paseo_create_workspace` | Create a workspace: `isolation` `local` (adopt a folder) or `worktree` (new Paseo worktree; `new_branch`/`base_branch` or `checkout_branch`) |
+| `paseo_archive_workspace` | Archive a workspace and its agents; a worktree's directory is removed, its branch kept (uncommitted changes keep the worktree) |
 
-Agent ids can be passed in full or as a unique prefix, like the short ids `paseo ls` shows. In read-only mode, and for plugin tokens with the `read` scope, only the first six tools exist (the list/read tools and `paseo_wait_for_events`). `paseo_list_agents` also returns `events_cursor`, the starting point for events.
+Agent ids can be passed in full or as a unique prefix, like the short ids `paseo ls` shows. In read-only mode, and for plugin tokens with the `read` scope, only the first eight tools exist (the list/read tools and `paseo_wait_for_events`). `paseo_list_agents` also returns `events_cursor`, the starting point for events.
+
+### Workspaces
+
+Paseo groups work as Project > Workspace > agents. A workspace is a stable container for one task, backed by a local folder (`isolation: "local"`) or a Paseo-managed git worktree (`isolation: "worktree"`), and can hold several agents. An orchestrator that tracks one ticket per workspace:
+
+1. `paseo_list_projects` for the project id (optional; `cwd` works too).
+2. `paseo_create_workspace` `{"isolation":"worktree","project_id":"prj_…","new_branch":"fix/login","title":"TICKET-42"}` returns the workspace `id`.
+3. `paseo_create_agent` `{"workspace_id":"wks_…","prompt":"…"}` for each agent of the task; they run in the workspace's directory. Pass either `workspace_id` or `cwd`; `worktree_branch` does not combine with `workspace_id`.
+4. Agents report `workspaceId` in `paseo_list_agents`/`paseo_get_agent`; `paseo_list_workspaces` shows the workspace's status and diff.
+5. `paseo_archive_workspace` when the task is done. It archives the workspace's agents too; for a worktree workspace Paseo removes the worktree directory and keeps the branch (a worktree with uncommitted changes is kept).
+
+`allowedRoots` applies to the folder (`local`) or the source repository (`worktree`, also when given as `project_id`), and to the workspace an agent is started in.
 
 Resources: `paseo://agents` (all active agents) and `paseo://agents/{id}` (one agent), both JSON and subscribable, see [Events](#events).
 
@@ -651,7 +668,7 @@ flowchart LR
 1. The client starts `paseo-mcp` as a child process and talks MCP over stdin/stdout.
 2. At start the server connects to the Paseo daemon with the official client library, subscribes to agent updates for [events](#events), and reconnects if the daemon restarts.
 3. Tool calls map one to one onto the daemon's agent API (`agents.list`, `create`, `send`, `waitForFinish`, …). The only state of its own is the in-memory event buffer.
-4. Before an agent starts, `cwd` is resolved (including symlinks) and checked against `allowedRoots`; account env, `origin` and `account` labels are attached.
+4. Before an agent starts, `cwd` (or the directory of its `workspace_id`; the source repository for a worktree workspace) is resolved (including symlinks) and checked against `allowedRoots`; account env, `origin` and `account` labels are attached.
 
 In plugin mode the client talks Streamable HTTP to the plugin, which runs inside the daemon and opens one McpServer per session:
 

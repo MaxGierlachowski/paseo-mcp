@@ -69,15 +69,17 @@ test("revoking a token is removing its record", () => {
   assert.equal(findToken(a.token, remaining), null);
 });
 
-test("scopes: read has the five read tools, full adds five more", () => {
+test("scopes: read has the seven read tools, full adds seven more", () => {
   assert.deepEqual([...READ_TOOLS], [
     "paseo_list_agents",
     "paseo_get_agent",
     "paseo_read_timeline",
     "paseo_list_accounts",
     "paseo_list_models",
+    "paseo_list_projects",
+    "paseo_list_workspaces",
   ]);
-  assert.equal(WRITE_TOOLS.length, 5);
+  assert.equal(WRITE_TOOLS.length, 7);
   assert.ok(WRITE_TOOLS.every((t) => !READ_TOOLS.includes(t)));
 });
 
