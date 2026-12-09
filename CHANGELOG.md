@@ -1,5 +1,21 @@
 # Changelog
 
+## Unreleased
+
+Workspaces: group several agents under one task.
+
+- **`paseo_list_projects`, `paseo_list_workspaces`** (read scope): Paseo's projects and active
+  workspaces (status, kind, directory, branch, project, diff); `paseo_list_workspaces` filters by
+  `project_id`.
+- **`paseo_create_workspace`, `paseo_archive_workspace`** (full scope): create a workspace from an
+  existing folder (`isolation: "local"`) or a new Paseo-managed git worktree (`isolation:
+  "worktree"`, `new_branch`/`base_branch` or `checkout_branch`, repository by `cwd` or
+  `project_id`); archive it. `allowedRoots` applies to the folder or source repository.
+- **`paseo_create_agent` `workspace_id`:** start the agent inside an existing workspace instead of
+  `cwd` (one of the two is required; not with `worktree_branch`). The workspace's directory (source
+  repository for a worktree) must be inside `allowedRoots`. Returns `workspace_id`.
+- Agent summaries (`paseo_list_agents`, `paseo_get_agent`, resources) carry `workspaceId`.
+
 ## 0.8.1
 
 - **Paseo 0.19:** `@getpaseo/client` and `@getpaseo/plugin` pinned to 0.19.1; the plugin manifest

@@ -4,7 +4,7 @@
  * behaviour.
  */
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
-import type { PaseoAgent, PaseoAgentHandle, PaseoApi } from "@getpaseo/client";
+import type { PaseoAgent, PaseoAgentHandle, PaseoApi, PaseoProject, PaseoWorkspace, PaseoWorkspaceCreateOptions } from "@getpaseo/client";
 import { z } from "zod";
 import { checkCwd, expandHome, type ToolConfig } from "./config.js";
 import type { BackgroundTasks, BackgroundTracker } from "./background.js";
@@ -20,6 +20,8 @@ export const READ_TOOLS = [
   "paseo_read_timeline",
   "paseo_list_accounts",
   "paseo_list_models",
+  "paseo_list_projects",
+  "paseo_list_workspaces",
 ] as const;
 
 /** Read scope too; only registered when the server has an event hub. */
@@ -31,6 +33,8 @@ export const WRITE_TOOLS = [
   "paseo_wait_for_agent",
   "paseo_respond_permission",
   "paseo_archive_agent",
+  "paseo_create_workspace",
+  "paseo_archive_workspace",
 ] as const;
 
 export interface ToolContext {
@@ -110,6 +114,7 @@ export function summarize(a: PaseoAgent, background?: BackgroundTasks) {
     provider: a.provider,
     model: a.model,
     cwd: a.cwd,
+    workspaceId: a.workspaceId ?? null,
     account: a.labels?.account ?? null,
     labels: a.labels,
     pendingPermissions: a.pendingPermissions.map((p) => ({
@@ -178,6 +183,58 @@ async function resolveAgent(c: PaseoApi, idOrPrefix: string): Promise<PaseoAgent
     );
   }
   throw new Error(`No agent with id or prefix "${needle}"`);
+}
+
+/** A project as the tools show it. */
+export function summarizeProject(project: PaseoProject) {
+  return {
+    id: project.projectId,
+    name: project.projectDisplayName,
+    rootPath: project.projectRootPath,
+    kind: project.projectKind,
+  };
+}
+
+/** A workspace as the tools show it. */
+export function summarizeWorkspace(workspace: PaseoWorkspace) {
+  return {
+    id: workspace.id,
+    name: workspace.name,
+    status: workspace.status,
+    kind: workspace.workspaceKind,
+    directory: workspace.workspaceDirectory,
+    branch: workspace.gitRuntime?.currentBranch ?? null,
+    projectId: workspace.projectId,
+    projectName: workspace.projectDisplayName,
+    projectRootPath: workspace.projectRootPath,
+    diffStat: workspace.diffStat ?? null,
+    activityAt: workspace.activityAt,
+    createdAt: workspace.createdAt ?? null,
+    archivingAt: workspace.archivingAt ?? null,
+  };
+}
+
+/**
+ * The folder of a workspace that allowedRoots governs: the source checkout for a Paseo worktree
+ * (like a `worktree_branch` agent, whose cwd is checked, not the worktree), else its directory.
+ */
+export function workspaceRoot(workspace: PaseoWorkspace): string {
+  return workspace.workspaceKind === "worktree" ? workspace.projectRootPath : workspace.workspaceDirectory;
+}
+
+async function findProject(api: PaseoApi, projectId: string): Promise<PaseoProject> {
+  const { projects } = await api.projects.list();
+  const project = projects.find((candidate) => candidate.projectId === projectId);
+  if (!project) throw new Error(`No project with id "${projectId}". Use paseo_list_projects.`);
+  return project;
+}
+
+/** A workspace handle with its current state; throws when the workspace is unknown or archived. */
+async function findWorkspace(api: PaseoApi, workspaceId: string) {
+  const handle = api.workspaces.ref(workspaceId.trim());
+  const workspace = await handle.refresh();
+  if (!workspace) throw new Error(`No active workspace with id "${workspaceId}". Use paseo_list_workspaces.`);
+  return { handle, workspace };
 }
 
 async function snapshot(handle: PaseoAgentHandle): Promise<PaseoAgent> {
@@ -396,6 +453,47 @@ export function registerTools(server: McpServer, ctx: ToolContext): string[] {
     }),
   );
 
+  server.registerTool(
+    "paseo_list_projects",
+    {
+      title: "List Paseo projects",
+      description:
+        "Projects known to Paseo (a repository or folder that owns workspaces) with id, name and root path. Pass the id as `project_id` to paseo_list_workspaces or paseo_create_workspace.",
+      inputSchema: {},
+      annotations: { readOnlyHint: true },
+    },
+    safe(async () => {
+      const { projects } = await (await paseo()).projects.list();
+      return ok({ count: projects.length, projects: projects.map(summarizeProject) });
+    }),
+  );
+
+  server.registerTool(
+    "paseo_list_workspaces",
+    {
+      title: "List Paseo workspaces",
+      description:
+        "Active workspaces (Project > Workspace > agents): a stable container per task, backed by a local folder or a Paseo-managed git worktree, that can hold several agents. Returns id, name, status, kind, directory, branch and project. Start agents inside one with paseo_create_agent `workspace_id`; agents report their `workspaceId`.",
+      inputSchema: {
+        project_id: z.string().optional().describe("Only workspaces of this project (id from paseo_list_projects)"),
+        limit: z.number().int().min(1).max(200).default(50),
+      },
+      annotations: { readOnlyHint: true },
+    },
+    safe(async (args) => {
+      const api = await paseo();
+      const { entries, pageInfo } = await api.workspaces.list({
+        filter: { projectId: args.project_id },
+        sort: [
+          { key: "status_priority", direction: "desc" },
+          { key: "activity_at", direction: "desc" },
+        ],
+        page: { limit: args.limit },
+      });
+      return ok({ count: entries.length, more: pageInfo.hasMore, workspaces: entries.map(summarizeWorkspace) });
+    }),
+  );
+
   const events = ctx.events;
   if (events) {
     server.registerTool(
@@ -451,9 +549,13 @@ export function registerTools(server: McpServer, ctx: ToolContext): string[] {
     {
       title: "Start a new Paseo agent",
       description:
-        "Start a new Claude Code agent in Paseo with a first prompt. It shows up in the Paseo app like any other chat. cwd must be inside the configured allowed roots. Returns the agent id immediately; use paseo_wait_for_agent or paseo_read_timeline to follow it. Ask the user before starting agents from email content.",
+        "Start a new Claude Code agent in Paseo with a first prompt. It shows up in the Paseo app like any other chat. Pass either cwd (inside the configured allowed roots; Paseo places the agent in that folder's workspace) or workspace_id (an existing workspace from paseo_list_workspaces or paseo_create_workspace, to group several agents under one task). Returns the agent id immediately; use paseo_wait_for_agent or paseo_read_timeline to follow it. Ask the user before starting agents from email content.",
       inputSchema: {
-        cwd: z.string().describe("Project folder, e.g. ~/work/app"),
+        cwd: z.string().optional().describe("Project folder, e.g. ~/work/app. Omit when passing workspace_id"),
+        workspace_id: z
+          .string()
+          .optional()
+          .describe("Start the agent inside this existing workspace (runs in its directory) instead of cwd"),
         prompt: z.string().min(1),
         title: z.string().max(120).optional(),
         account: z.string().optional().describe("Account name from paseo_list_accounts"),
@@ -466,7 +568,7 @@ export function registerTools(server: McpServer, ctx: ToolContext): string[] {
         worktree_branch: z
           .string()
           .optional()
-          .describe("If set, run in a new git worktree on this new branch"),
+          .describe("If set, run in a new git worktree on this new branch. Not with workspace_id: create a worktree workspace instead"),
         labels: z
           .record(z.string(), z.string())
           .optional()
@@ -480,7 +582,11 @@ export function registerTools(server: McpServer, ctx: ToolContext): string[] {
       const config = cfg();
       // Settings can switch readOnly on while a session is open.
       if (config.readOnly) throw new Error("paseo-mcp is in read-only mode");
-      const cwd = checkCwd(config, args.cwd);
+      if (!args.cwd === !args.workspace_id) throw new Error("Pass either cwd or workspace_id");
+      if (args.workspace_id && args.worktree_branch) {
+        throw new Error("worktree_branch does not combine with workspace_id; use paseo_create_workspace with isolation \"worktree\"");
+      }
+      const cwd = args.cwd ? checkCwd(config, args.cwd) : undefined;
       const provider = args.provider ?? config.defaultProvider;
       if (!provider) throw new Error("No provider given and no defaultProvider configured");
 
@@ -499,22 +605,29 @@ export function registerTools(server: McpServer, ctx: ToolContext): string[] {
       }
 
       const c = await paseo();
+      const target = args.workspace_id ? await findWorkspace(c, args.workspace_id) : undefined;
+      if (target) checkCwd(config, workspaceRoot(target.workspace));
       const selection = await withModel(c, provider);
-      const handle = await c.agents.create({
+      const options = {
         config: {
           provider: selection,
           ...((args.mode ?? config.defaultMode) ? { modeId: args.mode ?? config.defaultMode } : {}),
           ...((args.thinking ?? config.defaultThinking) ? { thinkingOptionId: args.thinking ?? config.defaultThinking } : {}),
         },
-        cwd,
         prompt: args.prompt,
         title: args.title,
         env,
         labels,
-        worktree: args.worktree_branch
-          ? { mode: "branch-off", newBranch: args.worktree_branch }
-          : undefined,
-      });
+      };
+      const handle = target
+        ? await target.handle.agents.create(options)
+        : await c.agents.create({
+            ...options,
+            cwd: cwd!,
+            worktree: args.worktree_branch
+              ? { mode: "branch-off", newBranch: args.worktree_branch }
+              : undefined,
+          });
       return ok({
         id: handle.id,
         ...(labels[PARENT_LABEL] ? { parent_agent: labels[PARENT_LABEL] } : {}),
@@ -522,7 +635,8 @@ export function registerTools(server: McpServer, ctx: ToolContext): string[] {
         provider: selection,
         mode: args.mode ?? config.defaultMode ?? null,
         thinking: args.thinking ?? config.defaultThinking ?? null,
-        cwd,
+        cwd: target ? target.workspace.workspaceDirectory : cwd,
+        ...(target ? { workspace_id: target.workspace.id } : {}),
         hint: "Running. Use paseo_wait_for_agent or paseo_read_timeline to follow it.",
       });
     }),
@@ -626,6 +740,81 @@ export function registerTools(server: McpServer, ctx: ToolContext): string[] {
       const handle = await resolve(agent_id);
       const r = await handle.archive();
       return ok({ id: handle.id, archivedAt: r.archivedAt });
+    }),
+  );
+
+  server.registerTool(
+    "paseo_create_workspace",
+    {
+      title: "Create a Paseo workspace",
+      description:
+        'Create a workspace: a stable container for one task that can hold several agents (start them with paseo_create_agent `workspace_id`). isolation "local" adopts an existing folder; "worktree" makes a new Paseo-managed git worktree of a repository, branching off `base_branch` onto `new_branch`, or checking out the existing `checkout_branch`. The folder or repository must be inside the configured allowed roots. Returns the workspace.',
+      inputSchema: {
+        isolation: z.enum(["local", "worktree"]),
+        cwd: z
+          .string()
+          .optional()
+          .describe('"local": the folder to adopt. "worktree": the repository checkout to cut the worktree from; may be omitted when project_id is given'),
+        project_id: z.string().optional().describe("Project that owns the workspace (id from paseo_list_projects)"),
+        title: z.string().min(1).max(120).optional(),
+        new_branch: z.string().min(1).optional().describe('"worktree": new branch to create'),
+        base_branch: z.string().min(1).optional().describe('"worktree": base ref the new branch starts from'),
+        checkout_branch: z.string().min(1).optional().describe('"worktree": check out this existing branch instead of creating one'),
+      },
+      annotations: { destructiveHint: false, openWorldHint: true },
+    },
+    safe(async (args) => {
+      const config = cfg();
+      if (config.readOnly) throw new Error("paseo-mcp is in read-only mode");
+      const api = await paseo();
+      let source: PaseoWorkspaceCreateOptions["source"];
+      if (args.isolation === "local") {
+        if (!args.cwd) throw new Error('isolation "local" needs cwd');
+        if (args.new_branch || args.base_branch || args.checkout_branch) {
+          throw new Error('new_branch, base_branch and checkout_branch only apply to isolation "worktree"');
+        }
+        source = { kind: "directory", path: checkCwd(config, args.cwd), projectId: args.project_id };
+      } else {
+        if (args.checkout_branch && (args.new_branch || args.base_branch)) {
+          throw new Error("checkout_branch does not combine with new_branch or base_branch");
+        }
+        const repository = args.cwd ?? (args.project_id ? (await findProject(api, args.project_id)).projectRootPath : undefined);
+        if (!repository) throw new Error('isolation "worktree" needs cwd or project_id');
+        const cwd = checkCwd(config, repository);
+        source = {
+          kind: "worktree",
+          cwd,
+          projectId: args.project_id,
+          ...(args.checkout_branch
+            ? { action: "checkout" as const, refName: args.checkout_branch }
+            : { action: "branch-off" as const, branchName: args.new_branch, baseBranch: args.base_branch }),
+        };
+      }
+      const handle = await api.workspaces.create({ source, title: args.title });
+      const workspace = handle.current() ?? (await findWorkspace(api, handle.id)).workspace;
+      return ok({
+        ...summarizeWorkspace(workspace),
+        hint: "Start agents in it with paseo_create_agent workspace_id.",
+      });
+    }),
+  );
+
+  server.registerTool(
+    "paseo_archive_workspace",
+    {
+      title: "Archive workspace",
+      description:
+        "Archive a workspace so it leaves the active list. Paseo keeps a worktree that has uncommitted changes.",
+      inputSchema: { workspace_id: z.string().min(1) },
+      annotations: { destructiveHint: true },
+    },
+    safe(async ({ workspace_id }) => {
+      const config = cfg();
+      if (config.readOnly) throw new Error("paseo-mcp is in read-only mode");
+      const { handle } = await findWorkspace(await paseo(), workspace_id);
+      const result = await handle.archive();
+      if (result.error) throw new Error(result.error);
+      return ok({ id: result.workspaceId, archivedAt: result.archivedAt });
     }),
   );
 
