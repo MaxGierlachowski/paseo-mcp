@@ -64,7 +64,7 @@ It runs in one of two ways, with the same tools and the same [agent events](#eve
 | `paseo_respond_permission` | Allow or deny a permission request |
 | `paseo_archive_agent` | Archive a finished agent |
 | `paseo_create_workspace` | Create a workspace: `isolation` `local` (adopt a folder) or `worktree` (new Paseo worktree; `new_branch`/`base_branch` or `checkout_branch`) |
-| `paseo_archive_workspace` | Archive a workspace; Paseo keeps a worktree with uncommitted changes |
+| `paseo_archive_workspace` | Archive a workspace and its agents; a worktree's directory is removed, its branch kept (uncommitted changes keep the worktree) |
 
 Agent ids can be passed in full or as a unique prefix, like the short ids `paseo ls` shows. In read-only mode, and for plugin tokens with the `read` scope, only the first eight tools exist (the list/read tools and `paseo_wait_for_events`). `paseo_list_agents` also returns `events_cursor`, the starting point for events.
 
@@ -76,7 +76,7 @@ Paseo groups work as Project > Workspace > agents. A workspace is a stable conta
 2. `paseo_create_workspace` `{"isolation":"worktree","project_id":"prj_…","new_branch":"fix/login","title":"TICKET-42"}` returns the workspace `id`.
 3. `paseo_create_agent` `{"workspace_id":"wks_…","prompt":"…"}` for each agent of the task; they run in the workspace's directory. Pass either `workspace_id` or `cwd`; `worktree_branch` does not combine with `workspace_id`.
 4. Agents report `workspaceId` in `paseo_list_agents`/`paseo_get_agent`; `paseo_list_workspaces` shows the workspace's status and diff.
-5. `paseo_archive_workspace` when the task is done.
+5. `paseo_archive_workspace` when the task is done. It archives the workspace's agents too; for a worktree workspace Paseo removes the worktree directory and keeps the branch (a worktree with uncommitted changes is kept).
 
 `allowedRoots` applies to the folder (`local`) or the source repository (`worktree`, also when given as `project_id`), and to the workspace an agent is started in.
 

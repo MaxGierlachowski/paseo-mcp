@@ -804,7 +804,7 @@ export function registerTools(server: McpServer, ctx: ToolContext): string[] {
     {
       title: "Archive workspace",
       description:
-        "Archive a workspace so it leaves the active list. Paseo keeps a worktree that has uncommitted changes.",
+        "Archive a workspace so it leaves the active list. Its agents are archived with it. For a worktree workspace Paseo removes the worktree directory and keeps the branch; a worktree with uncommitted changes is kept.",
       inputSchema: { workspace_id: z.string().min(1) },
       annotations: { destructiveHint: true },
     },
