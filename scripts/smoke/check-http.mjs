@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Drives the plugin's HTTP MCP endpoint like a client (hermes-ui, a bridge) would, against a real
+// Drives the plugin's HTTP MCP endpoint like a client (Agentbox UI, a bridge) would, against a real
 // headless daemon with the echo ACP provider: tools per scope, create an agent with an origin_ref,
 // events with a cursor, a permission round trip, and the 401 without a token.
 //
