@@ -313,7 +313,7 @@ The plugin reads `$PASEO_HOME/paseo-mcp.managed.json` (another path via `PASEO_M
   "defaultAccount": "main",
   "defaultProvider": "claude",
   "tokens": [
-    { "id": "hermes-ui", "label": "hermes-ui", "scope": "full", "hash": "<hex sha256 of the token>", "origin": "hermes" },
+    { "id": "agentbox-ui", "label": "agentbox-ui", "scope": "full", "hash": "<hex sha256 of the token>", "origin": "hermes" },
     { "id": "bridge", "label": "hermes-paseo-bridge", "scope": "read", "hash": "…", "labelFilter": { "origin": "hermes" } }
   ],
   "webhooks": [
@@ -347,9 +347,9 @@ Unknown keys are an error, so typos do not pass silently.
 ```sh
 PM=/opt/paseo-mcp/0.5.0/paseo-mcp
 export PASEO_HOME=/home/agentbox/.paseo
-node $PM/dist/admin.js token create --label hermes-ui --scope full --origin hermes --out /run/secrets/paseo-mcp-hermes-ui
+node $PM/dist/admin.js token create --label agentbox-ui --scope full --origin hermes --out /run/secrets/paseo-mcp-agentbox-ui
 node $PM/dist/admin.js token create --id bridge --label hermes-paseo-bridge --scope read --label-filter origin=hermes   # prints the token once on stdout
-node $PM/dist/admin.js token create --label hermes-ui --scope full --replace   # rotate
+node $PM/dist/admin.js token create --label agentbox-ui --scope full --replace   # rotate
 node $PM/dist/admin.js token list            # ids, scopes, labels; never hashes
 node $PM/dist/admin.js token revoke bridge
 node $PM/dist/admin.js check                 # validates the whole file, exit 1 if invalid

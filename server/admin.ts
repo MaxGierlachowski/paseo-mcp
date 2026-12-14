@@ -3,7 +3,7 @@
  * paseo-mcp-admin: edits the plugin's managed settings file without the Paseo app, for headless
  * installs and config tools. The running plugin picks changes up within a few seconds.
  *
- *   paseo-mcp-admin token create --label hermes-ui --scope full [--id hermes-ui] [--origin hermes]
+ *   paseo-mcp-admin token create --label agentbox-ui --scope full [--id agentbox-ui] [--origin hermes]
  *                                [--label-filter origin=hermes] [--out FILE] [--replace]
  *   paseo-mcp-admin token list [--json]
  *   paseo-mcp-admin token revoke <id>
