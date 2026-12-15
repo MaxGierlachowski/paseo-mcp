@@ -196,7 +196,7 @@ JSON
   node "$PM/smoke.mjs" 'paseo_list_agents={"include_archived":true}' paseo_list_accounts \
   "paseo_create_agent={\"cwd\":\"$WORK/work\",\"prompt\":\"hello over stdio\",\"labels\":{\"origin_ref\":\"stdio-1\"}}" \
   'paseo_wait_for_events={"timeout_sec":0}' 'paseo_list_agents={"labels":{"origin_ref":"stdio-1"}}') | tee "$WORK/stdio.out"
-grep -q '^TOOLS (11)' "$WORK/stdio.out"
+grep -q '^TOOLS (15)' "$WORK/stdio.out"
 grep -q 'stdio-1' "$WORK/stdio.out"
 
 say "Plugin log"
