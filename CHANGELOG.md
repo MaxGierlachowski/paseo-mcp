@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.9.1
+
+- **Paseo 0.21 and newer:** the plugin manifest now requires `>=0.19.0` without an upper bound
+  (like Paseo's built-in plugins), so a Paseo update no longer blocks loading. `@getpaseo/client`
+  and `@getpaseo/plugin` pinned to 0.21.4. No code changes; typecheck, tests and a live smoke run
+  against the Paseo 0.21.4 daemon pass.
+
 ## 0.9.0
 
 Workspaces: group several agents under one task.
