@@ -56,7 +56,7 @@ step("full token: all tools");
 const client = await connect(TOKEN_FULL);
 const tools = (await client.listTools()).tools.map((t) => t.name);
 console.log(`   ${tools.length} tools: ${tools.join(", ")}`);
-assert.equal(tools.length, 11);
+assert.equal(tools.length, 15);
 console.log(`   server ${JSON.stringify(client.getServerVersion())}`);
 
 const listed = await call(client, "paseo_list_agents", {});

@@ -153,7 +153,7 @@ test("invalid JSON is 400", async () => {
   assert.equal(res.status, 400);
 });
 
-test("read token sees the 5 read tools", async () => {
+test("read token sees the 7 read tools", async () => {
   const client = await connect(read.token);
   const { tools } = await client.listTools();
   assert.deepEqual(tools.map((t) => t.name).sort(), [
@@ -161,15 +161,17 @@ test("read token sees the 5 read tools", async () => {
     "paseo_list_accounts",
     "paseo_list_agents",
     "paseo_list_models",
+    "paseo_list_projects",
+    "paseo_list_workspaces",
     "paseo_read_timeline",
   ]);
   await client.close();
 });
 
-test("full token sees all 10 tools", async () => {
+test("full token sees all 14 tools", async () => {
   const client = await connect(full.token);
   const { tools } = await client.listTools();
-  assert.equal(tools.length, 10);
+  assert.equal(tools.length, 14);
   assert.ok(tools.some((t) => t.name === "paseo_create_agent"));
   assert.ok(tools.some((t) => t.name === "paseo_respond_permission"));
   await client.close();
@@ -227,7 +229,7 @@ test("revoking a token: 401 at once and its open sessions are closed", async () 
   await assert.rejects(client.listTools());
   assert.equal((await post({ authorization: `Bearer ${doomed.token}` })).status, 401);
   // Other tokens keep working.
-  assert.equal((await keep.listTools()).tools.length, 10);
+  assert.equal((await keep.listTools()).tools.length, 14);
   await keep.close();
 });
 

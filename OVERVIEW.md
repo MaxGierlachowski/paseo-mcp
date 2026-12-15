@@ -4,7 +4,7 @@ The README covers installing and using paseo-mcp. This page is for reading the c
 
 ## Two entry points, one set of tools
 
-- `server/tools.ts` registers the eleven `paseo_*` tools on any `McpServer`. It gets a config getter,
+- `server/tools.ts` registers the fifteen `paseo_*` tools on any `McpServer`. It gets a config getter,
   a function returning a connected `PaseoApi`, and a scope.
 - `server/index.ts` is the stdio server (`dist/index.js`): config file, one `@getpaseo/client`
   connection, stdin/stdout.

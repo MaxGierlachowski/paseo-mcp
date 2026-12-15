@@ -483,7 +483,7 @@ function verify(secret, header, rawBody, toleranceSec = 300) {
 <section id="tools">
   <div class="wrap">
     <h2>Tools</h2>
-    <p class="sub">Agent ids can be passed in full or as a unique prefix, like the short ids <code>paseo ls</code> shows. In read-only mode and for read tokens only the first six exist. Resources <code>paseo://agents</code> and <code>paseo://agents/{id}</code> can be read and subscribed to.</p>
+    <p class="sub">Agent ids can be passed in full or as a unique prefix, like the short ids <code>paseo ls</code> shows. In read-only mode and for read tokens only the first eight exist. Resources <code>paseo://agents</code> and <code>paseo://agents/{id}</code> can be read and subscribed to.</p>
     <div class="table-wrap"><table>
       <thead><tr><th>Tool</th><th>What it does</th></tr></thead>
       <tbody>
@@ -492,12 +492,16 @@ function verify(secret, header, rawBody, toleranceSec = 300) {
         <tr><td><code>paseo_read_timeline</code></td><td>The last N timeline entries as a compact transcript</td></tr>
         <tr><td><code>paseo_list_accounts</code></td><td>The Claude accounts from your config</td></tr>
         <tr><td><code>paseo_list_models</code></td><td>Models of a provider as <code>claude/&lt;model-id&gt;</code></td></tr>
+        <tr><td><code>paseo_list_projects</code></td><td>Paseo projects with id, name and root path</td></tr>
+        <tr><td><code>paseo_list_workspaces</code></td><td>Active workspaces with status, directory, branch and project. Filter by project</td></tr>
         <tr><td><code>paseo_wait_for_events</code></td><td>Agent events since a cursor; waits until one happens. See <a href="#events">Events</a></td></tr>
-        <tr><td><code>paseo_create_agent</code></td><td>Start a new agent inside <code>allowedRoots</code></td></tr>
+        <tr><td><code>paseo_create_agent</code></td><td>Start a new agent inside <code>allowedRoots</code> or in an existing workspace</td></tr>
         <tr><td><code>paseo_send_message</code></td><td>Send a follow-up; <code>steer</code> or <code>interrupt</code> while it runs</td></tr>
         <tr><td><code>paseo_wait_for_agent</code></td><td>Wait until the turn is done, failed, needs a permission, or times out</td></tr>
         <tr><td><code>paseo_respond_permission</code></td><td>Allow or deny a permission request</td></tr>
         <tr><td><code>paseo_archive_agent</code></td><td>Archive a finished agent</td></tr>
+        <tr><td><code>paseo_create_workspace</code></td><td>Create a workspace from a local folder or a new Paseo worktree, to hold several agents</td></tr>
+        <tr><td><code>paseo_archive_workspace</code></td><td>Archive a workspace and its agents; a worktree's branch is kept</td></tr>
       </tbody>
     </table></div>
   </div>
