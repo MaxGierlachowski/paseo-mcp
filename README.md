@@ -78,7 +78,7 @@ Paseo groups work as Project > Workspace > agents. A workspace is a stable conta
 4. Agents report `workspaceId` in `paseo_list_agents`/`paseo_get_agent`; `paseo_list_workspaces` shows the workspace's status and diff.
 5. `paseo_archive_workspace` when the task is done. It archives the workspace's agents too; for a worktree workspace Paseo removes the worktree directory and keeps the branch (a worktree with uncommitted changes is kept).
 
-`allowedRoots` applies to the folder (`local`) or the source repository (`worktree`, also when given as `project_id`), and to the workspace an agent is started in.
+`allowedRoots` applies to the folder (`local`) or the source repository (`worktree`), to the root of any `project_id` passed to `paseo_create_workspace`, and to the workspace an agent is started in or that is archived (its directory; the source repository for a worktree).
 
 Resources: `paseo://agents` (all active agents) and `paseo://agents/{id}` (one agent), both JSON and subscribable, see [Events](#events).
 

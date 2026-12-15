@@ -323,3 +323,33 @@ test("paseo_create_agent validates workspace_id against cwd, worktree_branch, un
   data(await call(paseo, "paseo_create_agent", { prompt: "hi", workspace_id: "wks_wt" }));
   assert.equal(paseo.calls.workspaceAgentCreate[0].workspaceId, "wks_wt");
 });
+
+test("paseo_archive_workspace refuses a workspace outside allowedRoots", async () => {
+  const paseo = fakePaseo({
+    workspaces: {
+      wks_out: workspace("wks_out", { workspaceDirectory: outsideRoot, projectRootPath: outsideRoot }),
+      // A Paseo worktree lives elsewhere; its source checkout is what allowedRoots governs.
+      wks_wt: workspace("wks_wt", { workspaceKind: "worktree", workspaceDirectory: outsideRoot, projectRootPath: allowedRoot }),
+    },
+  });
+  const outside = await call(paseo, "paseo_archive_workspace", { workspace_id: "wks_out" });
+  assert.ok(outside.isError);
+  assert.match(outside.text, /outside allowedRoots/);
+  assert.deepEqual(paseo.calls.archive, []);
+  data(await call(paseo, "paseo_archive_workspace", { workspace_id: "wks_wt" }));
+  assert.deepEqual(paseo.calls.archive, ["wks_wt"]);
+});
+
+test("paseo_create_workspace checks the root of a project_id given together with cwd", async () => {
+  const paseo = fakePaseo({ projects: [project("prj-app", allowedRoot), project("prj-out", outsideRoot)] });
+  for (const isolation of ["local", "worktree"]) {
+    const outside = await call(paseo, "paseo_create_workspace", { isolation, cwd: allowedRoot, project_id: "prj-out" });
+    assert.ok(outside.isError, isolation);
+    assert.match(outside.text, /outside allowedRoots/);
+    const unknown = await call(paseo, "paseo_create_workspace", { isolation, cwd: allowedRoot, project_id: "prj-none" });
+    assert.match(unknown.text, /No project with id "prj-none"/);
+  }
+  assert.equal(paseo.calls.create.length, 0);
+  data(await call(paseo, "paseo_create_workspace", { isolation: "local", cwd: allowedRoot, project_id: "prj-app" }));
+  assert.deepEqual(paseo.calls.create[0].source, { kind: "directory", path: allowedRoot, projectId: "prj-app" });
+});

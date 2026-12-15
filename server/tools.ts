@@ -748,7 +748,7 @@ export function registerTools(server: McpServer, ctx: ToolContext): string[] {
     {
       title: "Create a Paseo workspace",
       description:
-        'Create a workspace: a stable container for one task that can hold several agents (start them with paseo_create_agent `workspace_id`). isolation "local" adopts an existing folder; "worktree" makes a new Paseo-managed git worktree of a repository, branching off `base_branch` onto `new_branch`, or checking out the existing `checkout_branch`. The folder or repository must be inside the configured allowed roots. Returns the workspace.',
+        'Create a workspace: a stable container for one task that can hold several agents (start them with paseo_create_agent `workspace_id`). isolation "local" adopts an existing folder; "worktree" makes a new Paseo-managed git worktree of a repository, branching off `base_branch` onto `new_branch`, or checking out the existing `checkout_branch`. The folder or repository, and the root of project_id, must be inside the configured allowed roots. Returns the workspace.',
       inputSchema: {
         isolation: z.enum(["local", "worktree"]),
         cwd: z
@@ -767,6 +767,10 @@ export function registerTools(server: McpServer, ctx: ToolContext): string[] {
       const config = cfg();
       if (config.readOnly) throw new Error("paseo-mcp is in read-only mode");
       const api = await paseo();
+      // A project the workspace is attached to must lie inside allowedRoots too, also next to cwd.
+      const projectRoot = args.project_id
+        ? checkCwd(config, (await findProject(api, args.project_id)).projectRootPath)
+        : undefined;
       let source: PaseoWorkspaceCreateOptions["source"];
       if (args.isolation === "local") {
         if (!args.cwd) throw new Error('isolation "local" needs cwd');
@@ -778,9 +782,8 @@ export function registerTools(server: McpServer, ctx: ToolContext): string[] {
         if (args.checkout_branch && (args.new_branch || args.base_branch)) {
           throw new Error("checkout_branch does not combine with new_branch or base_branch");
         }
-        const repository = args.cwd ?? (args.project_id ? (await findProject(api, args.project_id)).projectRootPath : undefined);
-        if (!repository) throw new Error('isolation "worktree" needs cwd or project_id');
-        const cwd = checkCwd(config, repository);
+        const cwd = args.cwd ? checkCwd(config, args.cwd) : projectRoot;
+        if (!cwd) throw new Error('isolation "worktree" needs cwd or project_id');
         source = {
           kind: "worktree",
           cwd,
@@ -804,14 +807,15 @@ export function registerTools(server: McpServer, ctx: ToolContext): string[] {
     {
       title: "Archive workspace",
       description:
-        "Archive a workspace so it leaves the active list. Its agents are archived with it. For a worktree workspace Paseo removes the worktree directory and keeps the branch; a worktree with uncommitted changes is kept.",
+        "Archive a workspace so it leaves the active list. Its agents are archived with it. For a worktree workspace Paseo removes the worktree directory and keeps the branch; a worktree with uncommitted changes is kept. Only workspaces inside the configured allowed roots (for a worktree: its source repository).",
       inputSchema: { workspace_id: z.string().min(1) },
       annotations: { destructiveHint: true },
     },
     safe(async ({ workspace_id }) => {
       const config = cfg();
       if (config.readOnly) throw new Error("paseo-mcp is in read-only mode");
-      const { handle } = await findWorkspace(await paseo(), workspace_id);
+      const { handle, workspace } = await findWorkspace(await paseo(), workspace_id);
+      checkCwd(config, workspaceRoot(workspace));
       const result = await handle.archive();
       if (result.error) throw new Error(result.error);
       return ok({ id: result.workspaceId, archivedAt: result.archivedAt });

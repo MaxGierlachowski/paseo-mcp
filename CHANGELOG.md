@@ -11,7 +11,8 @@ Workspaces: group several agents under one task.
   existing folder (`isolation: "local"`) or a new Paseo-managed git worktree (`isolation:
   "worktree"`, `new_branch`/`base_branch` or `checkout_branch`, repository by `cwd` or
   `project_id`); archive it (its agents are archived too; a worktree's directory is removed, its
-  branch kept). `allowedRoots` applies to the folder or source repository.
+  branch kept). `allowedRoots` applies to the folder or source repository, to a given
+  `project_id`'s root, and to the workspace archived.
 - **`paseo_create_agent` `workspace_id`:** start the agent inside an existing workspace instead of
   `cwd` (one of the two is required; not with `worktree_branch`). The workspace's directory (source
   repository for a worktree) must be inside `allowedRoots`. Returns `workspace_id`.
