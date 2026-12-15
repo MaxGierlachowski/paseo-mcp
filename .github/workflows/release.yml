@@ -1,0 +1,44 @@
+name: Release
+
+# Push a tag like v0.9.0 on main: builds and tests the tarball, then publishes the GitHub release
+# with the tarball, its .sha256 and the matching CHANGELOG section as notes.
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24.22.3
+          cache: npm
+
+      - name: Tag matches package.json
+        run: |
+          VERSION=$(node -p 'require("./package.json").version')
+          test "v$VERSION" = "$GITHUB_REF_NAME" || { echo "Tag $GITHUB_REF_NAME, package.json $VERSION"; exit 1; }
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - run: npm run build
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run release:tarball
+
+      - name: Release notes from CHANGELOG
+        run: |
+          awk -v heading="## $VERSION" '$0 == heading { found = 1; next } /^## / && found { exit } found' CHANGELOG.md > notes.md
+          test -s notes.md || { echo "No CHANGELOG section for $VERSION"; exit 1; }
+
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" --title "paseo-mcp $VERSION" --notes-file notes.md \
+            "dist/paseo-mcp-$VERSION.tgz" "dist/paseo-mcp-$VERSION.tgz.sha256"

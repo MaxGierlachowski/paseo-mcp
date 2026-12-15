@@ -279,6 +279,8 @@ On a server without the Paseo app (for example an [agentbox](https://github.com/
 
 Each GitHub release has `paseo-mcp-<version>.tgz` and `paseo-mcp-<version>.tgz.sha256` (`sha256sum` format). The tarball unpacks to one directory, `paseo-mcp/`, and is self-contained: the plugin sources Paseo compiles itself, the built stdio server and admin CLI (`dist/`), and the production `node_modules`. All dependencies are plain JavaScript, so the same tarball serves x64 and arm64. Installing needs no network and no npm. Build it yourself with `npm run release:tarball`.
 
+To release, bump the version (`package.json`, `package-lock.json`, `server/version.ts`), give it a `## <version>` section in the CHANGELOG, merge to `main` and push the tag `v<version>`. The [Release workflow](.github/workflows/release.yml) builds, tests and publishes the tarball, its `.sha256` and that CHANGELOG section.
+
 | Path in the tarball | What |
 |---|---|
 | `paseo-mcp/` | The plugin directory for `paseo plugin install` |
