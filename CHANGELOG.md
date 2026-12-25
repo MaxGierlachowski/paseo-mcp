@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.9.2
+
+- **Faster start:** the release tarball carries one bundled file per plugin side. Paseo compiles plugins at
+  every daemon start and reads each imported file, type declarations included; the plugin now loads in about
+  half the time. A GitHub install still builds from the sources.
+
 ## 0.9.1
 
 - **Paseo 0.21 and newer:** the plugin manifest now requires `>=0.19.0` without an upper bound
