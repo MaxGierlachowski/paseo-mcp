@@ -5,7 +5,7 @@
 //   dist/paseo-mcp-<version>.tgz.sha256   "<hex>  paseo-mcp-<version>.tgz" (sha256sum format)
 //
 // The tarball holds the plugin sources Paseo compiles itself (index.*.ts*, server/, shared/,
-// client/), the built stdio server and admin CLI (dist/*.js) and the production node_modules. It
+// client/, bundled into one file per side), the built stdio server and admin CLI (dist/*.js) and the production node_modules. It
 // installs with `paseo plugin install <dir>` and runs with `node <dir>/dist/index.js` without network
 // access or npm. All dependencies are plain JavaScript, so one tarball serves every platform; the
 // build fails if a native module shows up.
@@ -19,6 +19,7 @@ import { tmpdir } from "node:os";
 import { gzipSync } from "node:zlib";
 import { join, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
+import { bundlePlugin } from "./bundle-plugin.mjs";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
 const NAME = "paseo-mcp";
@@ -106,7 +107,8 @@ for (const file of [join(stage, "server", "version.ts"), join(stage, "dist", "ve
 
 for (const file of ["index.js", "admin.js"]) chmodSync(join(stage, "dist", file), 0o755);
 
-// 6. Checks against the staged tree.
+// 6. One file per plugin side, so the daemon starts faster; then checks against the staged tree.
+await bundlePlugin(stage);
 await checkPluginBundles(stage);
 await checkStdio(stage);
 execFileSync(process.execPath, [join(stage, "dist", "admin.js"), "--help"], { stdio: "ignore" });
