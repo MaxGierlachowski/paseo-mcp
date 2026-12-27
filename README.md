@@ -53,7 +53,7 @@ It runs in one of two ways, with the same tools and the same [agent events](#eve
 | `paseo_list_agents` | Agents with status, account, attention flag, background tasks. Filters: status, labels, archived |
 | `paseo_get_agent` | One agent's state including pending permission requests and background tasks |
 | `paseo_read_timeline` | Last N timeline entries as a compact transcript |
-| `paseo_list_accounts` | The Claude accounts from your config |
+| `paseo_list_accounts` | The Claude accounts from your config or from paseo-multi-account, and which one is active |
 | `paseo_list_models` | Models of a provider as `claude/<model-id>` |
 | `paseo_list_projects` | Paseo projects (repository or folder) with id, name and root path |
 | `paseo_list_workspaces` | Active workspaces with status, kind, directory, branch and project. Filter: `project_id` |
@@ -140,7 +140,7 @@ Named `paseo-agents` because agents running inside Paseo already have an MCP ser
 | `allowedRoots` | **required** | Agents may only start inside these folders (symlinks resolved) |
 | `defaultProvider` | – | `provider/model`, e.g. `claude/claude-sonnet-5-5`. Check with `paseo_list_models`. A bare provider (`claude`) uses its default model |
 | `defaultThinking` | – | e.g. `low`, `medium`, `high` |
-| `defaultMode` | – | Permission mode: `auto`, `default`, `acceptEdits`, `plan` |
+| `defaultMode` | `auto` for Claude | Permission mode: `auto`, `default`, `acceptEdits`, `plan` |
 | `accounts` | `{}` | Name → `{ configDir, note? }`, one entry per Claude login |
 | `defaultAccount` | – | Account used when the caller names none |
 | `accountEnvVar` | `CLAUDE_CONFIG_DIR` | Env var set on new agents to the account's `configDir` |
@@ -148,6 +148,7 @@ Named `paseo-agents` because agents running inside Paseo already have an MCP ser
 | `metaLabels` | `{}` | Copies fields of a `tools/call` request's `_meta` onto the labels of agents it creates: `{"<key or a.b path>": "<label>"}`, e.g. `{"conversationId": "origin_ref"}`. See [Who started it](#who-started-it-labels-in-every-event) |
 | `parentAgentEnvVar` | `PASEO_AGENT_ID` | Environment variable naming the Paseo agent this server runs inside; new agents get `parent_agent` and inherit labels from it. `""` = off. See [Who started it](#who-started-it-labels-in-every-event) |
 | `inheritLabels` | `origin_ref`, `hermes_session_key`, `hermes_session_id`, `hermes_profile`, `hermes_platform`, `hermes_chat_id`, `hermes_thread_id` | Labels a new agent copies from its parent agent when the caller did not set them |
+| `ownerOnly` | – | Permission requests `paseo_respond_permission` may deny but not allow, by tool name, `*` at the end matches the rest: `["mcp__claude_ai_*"]`. For orchestrators that answer their agents on their own |
 | `readOnly` | `false` | Only list/read tools. Also `PASEO_MCP_READONLY=1` |
 | `events` | on | `{ enabled, previewChars, bufferSize, ttlMinutes }`, defaults `true`, `0`, `1000`, `60`. See [Events](#events) |
 | `backgroundTasks` | `{ staleAfterHours: 3 }` | A background task with no activity for this long stops counting; `0` = never. `PASEO_MCP_BACKGROUND_STALE_HOURS` wins (also in plugin mode). See [Background tasks](#background-tasks) |
@@ -156,7 +157,7 @@ Named `paseo-agents` because agents running inside Paseo already have an MCP ser
 
 When an agent is started with an account, the server sets `accountEnvVar` to that account's `configDir` for the new agent and adds the label `account=<name>`. With the default `CLAUDE_CONFIG_DIR`, Claude Code runs on exactly that login.
 
-If you use [paseo-multi-account](https://github.com/MaxGierlachowski/paseo-multi-account), the plugin already decides which login Claude runs on and moves chats when you switch. Let it stay in charge: set `accountEnvVar` to a name Claude Code ignores (e.g. `PASEO_CLAUDE_ACCOUNT`). The account then only becomes a label you can filter by, and the plugin's switch applies to agents started over MCP like to any other chat.
+If you use [paseo-multi-account](https://github.com/MaxGierlachowski/paseo-multi-account), leave `accounts` empty: `paseo_list_accounts` then lists the plugin's accounts and marks the active one. An agent started without an account runs on the active one and follows a switch; one started with an account stays on it.
 
 ## Plugin mode
 
