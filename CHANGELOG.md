@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.10.0
+
+- **Accounts from paseo-multi-account:** without `accounts` in the config, `paseo_list_accounts` lists the
+  plugin's accounts and marks the active one. `paseo_create_agent` with `account` keeps the agent on it.
+- **Claude agents start in `auto` mode** when neither the caller nor `defaultMode` names one, as the tool
+  description always said. Set `defaultMode: "default"` to be asked for everything.
+- **`ownerOnly`** (stdio config): permission requests an orchestrator may deny but not allow, by tool name.
+
 ## 0.9.2
 
 - **Faster start:** the release tarball carries one bundled file per plugin side. Paseo compiles plugins at

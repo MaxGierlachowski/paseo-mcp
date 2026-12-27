@@ -19,7 +19,7 @@ const ConfigSchema = z.object({
   defaultProvider: z.string().optional(),
   /** Default thinking option for new agents, e.g. "medium". */
   defaultThinking: z.string().optional(),
-  /** Default permission mode for new agents, e.g. "auto" (Claude Code auto mode). */
+  /** Default permission mode for new agents. Without it, Claude agents start in "auto". */
   defaultMode: z.string().optional(),
   /** Agents may only be created with a cwd inside one of these folders. */
   allowedRoots: z.array(z.string()).min(1),
@@ -40,6 +40,11 @@ const ConfigSchema = z.object({
   parentAgentEnvVar: z.string().optional(),
   /** Labels a new agent copies from its parent agent when the caller does not set them. */
   inheritLabels: z.array(z.string()).optional(),
+  /**
+   * Permission requests this server's client may deny but not allow, by tool name; a trailing * matches
+   * the rest, e.g. "mcp__claude_ai_*". For orchestrators that answer their agents on their own.
+   */
+  ownerOnly: z.array(z.string().min(1)).optional(),
   /** true = only list/read tools are exposed. */
   readOnly: z.boolean().default(false),
   /** Agent events: paseo_wait_for_events and the paseo://agents resources. */
