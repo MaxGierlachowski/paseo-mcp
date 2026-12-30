@@ -215,7 +215,7 @@ export const agentboxAvailable = defineSubscription({
 });
 
 export const workspaceCard = defineRpc({
-  name: "agentbox.workspaceCard",
+  name: "agentbox.workspace-card",
   input: z.object({ workspaceId: z.string().min(1) }),
   output: z.object({}),
 });

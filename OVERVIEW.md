@@ -12,7 +12,7 @@ The README covers installing and using paseo-mcp. This page is for reading the c
   RPCs the settings screen calls. `index.client.tsx` registers the settings screen and its ⌘K item.
 - `server/agentbox.ts` tracks HTTP streams advertising the `agentbox/workspaceCard` capability.
   The `agentbox.available` subscription toggles the workspace command for a single connected board.
-  The `agentbox.workspaceCard` RPC looks up the active workspace and requests a draft on that stream.
+  The `agentbox.workspace-card` RPC looks up the active workspace and requests a draft on that stream.
 
 Paseo bundles plugin modules only from `client/`, `server/` and `shared/`, so all source lives there;
 `tsc` builds `server/*.ts` (not `server/plugin/`) into `dist/`.
