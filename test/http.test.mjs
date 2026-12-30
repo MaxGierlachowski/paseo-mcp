@@ -2,6 +2,9 @@
 // and a stub in place of the Paseo daemon. Run after `npm run build`.
 import { after, before, test } from "node:test";
 import assert from "node:assert/strict";
+import { AgentboxConnections } from "../dist/agentbox.js";
+import { z } from "zod";
+import { setTimeout as delay } from "node:timers/promises";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
@@ -47,12 +50,14 @@ const doomed = newToken({ label: "doomed", scope: "full" });
 let tokens = [read.record, full.record, doomed.record];
 const used = [];
 let server;
+const boards = new AgentboxConnections();
 
 before(async () => {
   server = await startHttpServer({
     bind: "127.0.0.1",
     port: 0,
     tokens: () => tokens,
+    onStream: (board) => boards.connect(board),
     onTokenUsed: (t) => used.push(t.id),
     createMcpServer: (token) => {
       const s = new McpServer({ name: "paseo", version: "test" });
@@ -67,11 +72,16 @@ after(async () => {
   await server?.close();
 });
 
-async function connect(token) {
+async function connect(token, receive) {
   const transport = new StreamableHTTPClientTransport(new URL(server.url), {
     requestInit: { headers: { Authorization: `Bearer ${token}` } },
   });
-  const client = new Client({ name: "test", version: "0.0.1" });
+  const client = new Client({ name: "test", version: "0.0.1" }, receive ? {
+    capabilities: { experimental: { "agentbox/workspaceCard": {} } },
+  } : {});
+  if (receive) client.setRequestHandler(z.object({
+    method: z.literal("agentbox/workspaceCard"), params: z.object({ id: z.string(), title: z.string(), project: z.string() }),
+  }), ({ params }) => { receive(params); return {}; });
   await client.connect(transport);
   return client;
 }
@@ -239,4 +249,31 @@ test("a taken port is reported, not thrown later", async () => {
     startHttpServer({ bind: "127.0.0.1", port, tokens: () => [], createMcpServer: () => new McpServer({ name: "x", version: "0" }) }),
     (e) => e.code === "EADDRINUSE" && /already in use/.test(e.message),
   );
+});
+
+test("workspace requests need exactly one live Agentbox stream", async (context) => {
+  const availability = [];
+  boards.watch((available) => availability.push(available), context.signal);
+  async function expectChanges(expected) {
+    for (let attempt = 0; attempt < 100 && availability.length < expected.length; attempt++) await delay(20);
+    assert.deepEqual(availability, expected);
+  }
+  const ordinary = await connect(read.token);
+  context.after(() => ordinary.close());
+  const workspace = { id: "sample", title: "Review", project: "Docs" };
+  await assert.rejects(boards.create(workspace), /exactly one/);
+  const cards = [];
+  const board = await connect(read.token, (params) => cards.push(params));
+  context.after(() => board.close());
+  await expectChanges([false, true]);
+  await boards.create(workspace);
+  assert.deepEqual(cards, [workspace]);
+  const second = await connect(read.token, () => assert.fail("Ambiguous destination"));
+  context.after(() => second.close());
+  await expectChanges([false, true, false]);
+  await assert.rejects(boards.create(workspace), /exactly one/);
+  await second.close();
+  await expectChanges([false, true, false, true]);
+  await board.close();
+  await expectChanges([false, true, false, true, false]);
 });

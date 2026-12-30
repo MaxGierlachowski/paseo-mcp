@@ -3,6 +3,7 @@
 //
 // Agent hooks: only observing lifecycle hooks (create/turn/permission/archive/close). No
 // session-open hook, so loading, reloading or removing the plugin never marks open sessions stale.
+import { agentboxAvailable, workspaceCard } from "./shared/rpc.js";
 import type { PluginServerContext } from "@getpaseo/plugin/server";
 import { newToken } from "./server/auth.js";
 import {
@@ -103,6 +104,15 @@ export default function contribute(server: PluginServerContext) {
     .catch((e: unknown) => console.error({ err: e }, "paseo-mcp: could not write the launcher"));
   cleanups.push(watchLauncher(onLauncher));
 
+  server.handle(agentboxAvailable, (_, { push, signal }) => {
+    runtime.agentbox.watch((available) => { void push(available).catch(() => {}); }, signal);
+  });
+  server.handle(workspaceCard, async ({ workspaceId }, { paseo }) => {
+    const workspace = await paseo.workspaces.ref(workspaceId).refresh();
+    if (!workspace) throw new Error("Workspace no longer active.");
+    await runtime.agentbox.create({ id: workspace.id, title: workspace.name, project: workspace.projectDisplayName });
+    return {};
+  });
   server.handle(statusRpc, () => runtime.status());
   server.handle(stdioStatusRpc, () => stdioStatus());
   server.handle(probeRpc, async () => {

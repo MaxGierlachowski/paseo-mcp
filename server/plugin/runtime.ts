@@ -5,6 +5,7 @@
 // daemon's push updates, and the webhooks that deliver them.
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { isLoopback } from "../auth.js";
+import { AgentboxConnections } from "../agentbox.js";
 import { ListenError, startHttpServer, type McpHttpServer } from "../http.js";
 import { registerTools } from "../tools.js";
 import { registerAgentResources } from "../resources.js";
@@ -106,6 +107,7 @@ function toolConfig(s: McpSettings): ToolConfig {
 }
 
 export class McpRuntime {
+  readonly agentbox = new AgentboxConnections();
   /** What the plugin runs with: the screen's settings merged with the managed file. */
   private settings: McpSettings = McpSettingsSchema.parse({});
   /** The settings document as the screen saved it. */
@@ -295,6 +297,7 @@ export class McpRuntime {
         bind,
         port,
         tokens: () => this.settings.tokens,
+        onStream: (server) => this.agentbox.connect(server),
         onTokenUsed: (t) => this.state.touch(t.id),
         createMcpServer: (token) => this.createMcpServer(token),
         log: (level, message) => (level === "warn" ? console.warn(`paseo-mcp: ${message}`) : console.info(`paseo-mcp: ${message}`)),
