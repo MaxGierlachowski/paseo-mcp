@@ -1,5 +1,5 @@
 // Contracts between the settings screen and the daemon side.
-import { defineRpc } from "@getpaseo/plugin";
+import { defineRpc, defineSubscription } from "@getpaseo/plugin";
 import { z } from "zod";
 import { TokenRecordSchema, WebhookSchema } from "./settings.js";
 
@@ -206,4 +206,16 @@ export const webhookStatusRpc = defineRpc({
     /** Current event cursor and how many events are retained, for the screen. */
     events: z.object({ cursor: z.string(), sources: z.array(z.string()) }),
   }),
+});
+
+export const agentboxAvailable = defineSubscription({
+  name: "agentbox.available",
+  input: z.object({}),
+  event: z.boolean(),
+});
+
+export const workspaceCard = defineRpc({
+  name: "agentbox.workspace-card",
+  input: z.object({ workspaceId: z.string().min(1) }),
+  output: z.object({}),
 });

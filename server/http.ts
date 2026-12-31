@@ -31,6 +31,7 @@ export interface HttpServerOptions {
   tokens(): readonly TokenRecord[];
   /** Builds the MCP server for a new session of this token, with the tools of its scope. */
   createMcpServer(token: TokenRecord): McpServer;
+  onStream?(server: McpServer): (() => void) | undefined;
   onTokenUsed?(token: TokenRecord): void;
   log?(level: "info" | "warn", message: string): void;
   maxBodyBytes?: number;
@@ -133,9 +134,12 @@ export async function startHttpServer(opts: HttpServerOptions): Promise<McpHttpS
       if (!s || s.tokenId !== token.id) return sendError(res, 404, "Session not found");
       s.lastSeen = Date.now();
       s.inFlight++;
+      // handleRequest stays pending for the lifetime of the standalone event stream.
+      const disconnect = req.method === "GET" ? opts.onStream?.(s.server) : undefined;
       try {
         await s.transport.handleRequest(req, res, body);
       } finally {
+        disconnect?.();
         s.inFlight--;
         s.lastSeen = Date.now();
       }

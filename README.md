@@ -717,3 +717,11 @@ Internals of the plugin are in [OVERVIEW.md](OVERVIEW.md), changes in [CHANGELOG
 ## License
 
 [Apache 2.0](LICENSE)
+
+### Create a card from a workspace
+
+Connect Agentbox to the plugin over Streamable HTTP with its existing read token.
+When exactly one connected client advertises `agentbox/workspaceCard`, the workspace
+Command Center offers **Create Agentbox card from workspace**. The plugin sends the
+active workspace ID, name and project name to that client and waits for confirmation.
+The card starts as a draft. No board token or additional plugin is needed.

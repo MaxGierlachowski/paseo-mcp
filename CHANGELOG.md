@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Create an Agentbox draft from the workspace Command Center over an existing HTTP session.
+
 ## 0.10.0
 
 - **Accounts from paseo-multi-account:** without `accounts` in the config, `paseo_list_accounts` lists the
